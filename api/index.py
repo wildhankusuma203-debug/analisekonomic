@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, Query, Response
+from fastapi import FastAPI, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
@@ -3009,6 +3009,69 @@ async def prediction_archive_endpoint(
     return list_prediction_archive(db, target_metric=target_metric, limit=limit)
 
 
+# =====================================================================
+# STAGE 4 — FOMC POLICY RATE, STATEMENT TONE NLP & GDP NOWCAST ENDPOINTS
+# =====================================================================
+try:
+    from api.fomc_gdp.fomc_engine import analyze_fomc_policy, analyze_fomc_statement_tone
+    from api.fomc_gdp.gdp_engine import generate_gdp_nowcast
+except ImportError:
+    from fomc_gdp.fomc_engine import analyze_fomc_policy, analyze_fomc_statement_tone
+    from fomc_gdp.gdp_engine import generate_gdp_nowcast
+
+
+@app.get("/api/fomc-gdp/fomc-analysis")
+@app.get("/fomc-gdp/fomc-analysis")
+async def fomc_analysis_endpoint(
+    as_of_date: Optional[str] = Query(default=None),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return analyze_fomc_policy(db, as_of_date=as_of_date)
+
+
+@app.post("/api/fomc-gdp/fomc-tone")
+@app.post("/fomc-gdp/fomc-tone")
+async def fomc_tone_post_endpoint(request: Request) -> Any:
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"status": "error", "detail": "Body JSON tidak valid."})
+    stmt = str(body.get("statement_text") or "")
+    prev_stmt = body.get("previous_statement_text")
+    res = analyze_fomc_statement_tone(stmt, str(prev_stmt) if prev_stmt else None)
+    if res.get("status") == "error":
+        return JSONResponse(status_code=400, content=res)
+    return res
+
+
+@app.get("/api/fomc-gdp/gdp-nowcast")
+@app.get("/fomc-gdp/gdp-nowcast")
+async def gdp_nowcast_endpoint(
+    consensus: Optional[float] = Query(default=None),
+    as_of_date: Optional[str] = Query(default=None),
+    save: bool = Query(default=False),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return generate_gdp_nowcast(
+        db,
+        consensus_override=consensus,
+        as_of_date=as_of_date,
+        save_snapshot=save,
+    )
+
+
+@app.post("/api/index.py")
+@app.post("/api/index")
+@app.post("/api")
+async def vercel_rewrite_post_dispatch(
+    request: Request,
+    route: str = Query(default="fomc-gdp/fomc-tone"),
+) -> Any:
+    if route == "fomc-gdp/fomc-tone":
+        return await fomc_tone_post_endpoint(request)
+    return JSONResponse(status_code=404, content={"detail": f"POST route '{route}' tidak didukung."})
+
+
 @app.get("/api/index.py")
 @app.get("/api/index")
 @app.get("/api")
@@ -3073,6 +3136,10 @@ async def vercel_rewrite_dispatch(
         )
     if route == "prediction/archive":
         return await prediction_archive_endpoint(target_metric=target_metric, limit=limit)
+    if route == "fomc-gdp/fomc-analysis":
+        return await fomc_analysis_endpoint(as_of_date=as_of_date)
+    if route == "fomc-gdp/gdp-nowcast":
+        return await gdp_nowcast_endpoint(consensus=consensus, as_of_date=as_of_date, save=save)
     return await get_macro_data(response=response, refresh=refresh, token=token)
 
 

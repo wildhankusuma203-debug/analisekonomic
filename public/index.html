@@ -190,6 +190,9 @@
         <button id="nav-prediction" onclick="switchMenuTab('prediction')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-indigo-500/60">
           🔮 Prediction <span class="ml-1 px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 text-[10px]">T3</span>
         </button>
+        <button id="nav-fomc-gdp-t4" onclick="switchMenuTab('fomc-gdp-t4')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-violet-500/60">
+          🏛️ FOMC &amp; GDP <span class="ml-1 px-1.5 py-0.2 rounded bg-violet-500/20 text-violet-300 text-[10px]">T4</span>
+        </button>
         <button id="nav-simulator" onclick="switchMenuTab('simulator')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
           🎛️ Simulator
         </button>
@@ -1273,6 +1276,172 @@
       </section>
     </div> <!-- END #tab-prediction -->
 
+    <!-- ================================================================ -->
+    <!-- MENU TAB 11: STAGE 4 — FOMC POLICY / NLP TONE & GDP NOWCAST      -->
+    <!-- ================================================================ -->
+    <div id="tab-fomc-gdp-t4" class="tab-panel hidden space-y-5">
+      <!-- SECTION A: FOMC QUANTITATIVE POLICY RATE ENGINE -->
+      <section class="bg-terminal-surface border border-violet-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-terminal-border">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-violet-500/20 text-violet-300 border border-violet-500/40">
+                TAHAP 4A • FOMC QUANTITATIVE POLICY ENGINE
+              </span>
+              <span id="t4FomcOosBadge" class="text-[11px] font-mono text-slate-400">
+                Taylor Rule + US2Y Implied Path + Walk-Forward Classifier
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-100">
+              Analisis Suku Bunga The Fed (Taylor Rule, Kurva US2Y &amp; Walk-Forward)
+            </h2>
+            <p id="t4FomcNote" class="text-xs text-slate-400 max-w-3xl">
+              Menggabungkan Balanced-Approach Taylor Rule, spread pasar obligasi US2Y-EFFR, dan klasifikasi walk-forward historis pada DFF_RATE.
+            </p>
+          </div>
+          <button onclick="loadStage4FomcGdpUI()" class="px-3.5 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-mono text-xs font-semibold cursor-pointer shrink-0">
+            Muat Ulang FOMC &amp; GDP
+          </button>
+        </div>
+
+        <div id="t4FomcStatusBanner" class="hidden p-3 rounded-lg bg-amber-950/40 border border-amber-800/70 text-amber-200 text-xs font-mono"></div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Fed Funds Rate (EFFR)</div>
+            <div id="t4EffrVal" class="text-2xl font-mono font-bold text-slate-100 tabular-nums">--%</div>
+            <div id="t4MacroInputsSub" class="text-[11px] font-mono text-slate-400">Core PCE: --% | UNRATE: --%</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Taylor Rule Benchmark</div>
+            <div id="t4TaylorVal" class="text-2xl font-mono font-bold text-violet-300 tabular-nums">--%</div>
+            <div id="t4TaylorGap" class="text-[11px] font-mono text-slate-400">Policy Gap: -- bps</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Spread Pasar Obligasi (US2Y - EFFR)</div>
+            <div id="t4Spread2yVal" class="text-2xl font-mono font-bold text-sky-300 tabular-nums">-- bps</div>
+            <div id="t4Curve10y2y" class="text-[11px] font-mono text-slate-400">Kurva 10Y-2Y: -- bps</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Prediksi Perubahan Suku Bunga (WF)</div>
+            <div id="t4WfDeltaBps" class="text-2xl font-mono font-bold text-amber-300 tabular-nums">-- bps</div>
+            <div id="t4WfOosAcc" class="text-[11px] font-mono text-slate-400">OOS Class Acc: --%</div>
+          </div>
+        </div>
+
+        <div id="t4FomcDecisionGrid" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
+      </section>
+
+      <!-- SECTION B: FOMC STATEMENT / MINUTES HAWKISH-DOVISH NLP TONE ANALYZER -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-100">FOMC Statement / Pidato Powell — Hawkish-Dovish NLP Tone &amp; Diff Analyzer</h3>
+            <p class="text-xs text-slate-400">
+              Tempel teks FOMC Statement, Minutes, atau pidato Powell untuk mengukur skor nada (-100 Dovish s/d +100 Hawkish) dan pergeseran nada dibanding rapat sebelumnya.
+            </p>
+          </div>
+          <button id="btnAnalyzeFomcTone" onclick="runFomcToneAnalyzerUI()" class="px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-mono text-xs font-semibold cursor-pointer">
+            Analisis Nada Statement
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+          <div class="space-y-1">
+            <label class="text-[11px] font-mono text-slate-300 uppercase">Teks FOMC Statement / Pidato Terbaru (Wajib)</label>
+            <textarea
+              id="t4ToneCurrentInput"
+              rows="4"
+              placeholder="Contoh: Inflation remains elevated, and the Committee is strongly committed to returning inflation to its 2 percent objective..."
+              class="w-full p-3 rounded-lg bg-terminal-bg border border-terminal-border text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+            ></textarea>
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] font-mono text-slate-400 uppercase">Teks Statement Sebelumnya (Opsional — untuk hitung Tone Shift)</label>
+            <textarea
+              id="t4TonePrevInput"
+              rows="4"
+              placeholder="Tempel statement FOMC bulan sebelumnya untuk mendeteksi frasa Hawkish/Dovish yang baru ditambahkan..."
+              class="w-full p-3 rounded-lg bg-terminal-bg border border-terminal-border text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+            ></textarea>
+          </div>
+        </div>
+
+        <div id="t4ToneResultBox" class="hidden p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-3"></div>
+      </section>
+
+      <!-- SECTION C: US REAL GDP QUANTITATIVE NOWCAST & COMPONENT BRIDGE -->
+      <section class="bg-terminal-surface border border-teal-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-terminal-border">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                TAHAP 4B • US REAL GDP NOWCAST &amp; COMPONENT BRIDGE
+              </span>
+              <span id="t4GdpRegimeBadge" class="text-[11px] font-mono text-slate-300">--</span>
+            </div>
+            <h2 class="text-lg font-bold text-slate-100 mt-1">Nowcast Pertumbuhan US Real GDP (% QoQ Annualized)</h2>
+            <p id="t4GdpNote" class="text-xs text-slate-400">
+              Dikalibrasi secara walk-forward pada seri resmi BEA/FRED (GDPC1) dan komponen aktivitas riil bulanan (Konsumsi, Produksi Industri, Capex, Perumahan).
+            </p>
+          </div>
+          <div class="flex items-center gap-2 text-xs font-mono shrink-0">
+            <input
+              id="t4GdpConsensusInput"
+              type="number"
+              step="0.1"
+              placeholder="Konsensus GDP %"
+              class="w-36 px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border placeholder:text-slate-500"
+            />
+            <button onclick="loadStage4GdpOnlyUI()" class="px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-400 text-slate-950 font-semibold cursor-pointer">
+              Hitung GDP Nowcast
+            </button>
+          </div>
+        </div>
+
+        <div id="t4GdpStatusBanner" class="hidden p-3 rounded-lg bg-amber-950/40 border border-amber-800/70 text-amber-200 text-xs font-mono"></div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">GDP Nowcast (Terkalibrasi OOS)</div>
+            <div id="t4GdpPointVal" class="text-2xl font-mono font-bold text-teal-300 tabular-nums">--%</div>
+            <div id="t4GdpPrevSub" class="text-[11px] font-mono text-slate-400">Previous Quarter: --%</div>
+          </div>
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Interval Empiris 80% / 95%</div>
+            <div id="t4GdpIv80" class="text-sm font-mono font-bold text-slate-100 tabular-nums">80%: [-- , --]%</div>
+            <div id="t4GdpIv95" class="text-xs font-mono text-slate-400 tabular-nums">95%: [-- , --]%</div>
+          </div>
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Kualitas Walk-Forward &amp; Kelengkapan</div>
+            <div id="t4GdpConfVal" class="text-sm font-mono font-bold text-emerald-300">--</div>
+            <div id="t4GdpOosSub" class="text-[11px] font-mono text-slate-400">OOS MAE: -- | Dir Acc: --%</div>
+          </div>
+        </div>
+
+        <div id="t4GdpBucketsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Sektor Komponen GDP</th>
+                <th class="py-2.5 px-3">Indikator Penyusun</th>
+                <th class="py-2.5 px-3 text-right">Kontribusi (% Pts QoQ Ann.)</th>
+                <th class="py-2.5 px-3">Arah Dampak</th>
+              </tr>
+            </thead>
+            <tbody id="t4GdpBridgeBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="4" class="py-6 text-center text-slate-400 font-mono">Memuat Activity Component Bridge GDP...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div> <!-- END #tab-fomc-gdp-t4 -->
+
     <footer class="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">
       MacroPulse v4.1 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20 Seri Inti + 3 Lab High-Impact), FairEconomy &amp; Yahoo Finance Live (Gold Futures GC=F) &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
     </footer>
@@ -2301,6 +2470,7 @@
         runPredictionUI(false);
         loadPredictionArchiveUI();
       }
+      if (tabKey === 'fomc-gdp-t4' && !t4Loaded) loadStage4FomcGdpUI();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -3291,6 +3461,238 @@
       } catch (err) {
         tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-rose-400 font-mono">Gagal memuat arsip: ${escapeHtml(err.message)}</td></tr>`;
       }
+    }
+
+    // =========================================================================
+    // STAGE 4: FOMC POLICY RATE, STATEMENT NLP TONE & GDP NOWCAST
+    // =========================================================================
+    let t4Loaded = false;
+
+    async function loadStage4FomcGdpUI() {
+      t4Loaded = true;
+      await Promise.all([loadStage4FomcOnlyUI(), loadStage4GdpOnlyUI()]);
+    }
+
+    async function loadStage4FomcOnlyUI() {
+      const banner = document.getElementById('t4FomcStatusBanner');
+      banner.classList.add('hidden');
+      try {
+        const resp = await fetch('/api/fomc-gdp/fomc-analysis');
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `FOMC HTTP ${resp.status}`);
+        renderStage4Fomc(data);
+      } catch (err) {
+        banner.textContent = `Gagal memuat analisis FOMC Tahap 4: ${err.message}`;
+        banner.classList.remove('hidden');
+      }
+    }
+
+    function renderStage4Fomc(data) {
+      const banner = document.getElementById('t4FomcStatusBanner');
+      const mi = data.macro_inputs || {};
+      const tr = data.taylor_rule || {};
+      const bm = data.bond_market_signal || {};
+      const wf = data.walk_forward_model || {};
+      const oos = wf.oos_metrics || {};
+
+      document.getElementById('t4FomcNote').textContent = data.cme_fedwatch_note || '';
+      const fPct = v => (v !== null && v !== undefined) ? `${Number(v).toFixed(2)}%` : 'N/A';
+      const fBps = v => (v !== null && v !== undefined) ? `${v > 0 ? '+' : ''}${Number(v).toFixed(1)} bps` : 'N/A';
+
+      document.getElementById('t4EffrVal').textContent = fPct(mi.fed_funds_rate_pct);
+      document.getElementById('t4MacroInputsSub').textContent =
+        `Core PCE: ${fPct(mi.core_pce_yoy_pct)} | UNRATE: ${fPct(mi.unemployment_rate_pct)}`;
+
+      document.getElementById('t4TaylorVal').textContent = fPct(tr.implied_rate_pct);
+      document.getElementById('t4TaylorGap').textContent =
+        `Gap: ${fBps(tr.policy_gap_bps)} • ${tr.signal || ''}`;
+
+      document.getElementById('t4Spread2yVal').textContent = fBps(bm.spread_us2y_minus_effr_bps);
+      document.getElementById('t4Curve10y2y').textContent =
+        `Kurva 10Y-2Y: ${fBps(bm.yield_curve_10y_minus_2y_bps)}`;
+
+      document.getElementById('t4WfDeltaBps').textContent = fBps(wf.predicted_rate_change_bps);
+      document.getElementById('t4WfOosAcc').textContent =
+        oos.oos_class_accuracy_pct !== undefined && oos.oos_class_accuracy_pct !== null
+          ? `OOS Class Acc: ${oos.oos_class_accuracy_pct}% (MAE ${oos.oos_mae_bps} bps, n=${oos.oos_sample_size})`
+          : 'Walk-Forward belum cukup sampel';
+
+      if (data.status !== 'ok') {
+        banner.textContent = data.detail || 'Insufficient Historical Data untuk klasifikasi Walk-Forward FOMC.';
+        banner.classList.remove('hidden');
+      } else {
+        document.getElementById('t4FomcOosBadge').textContent = data.detail || 'Walk-Forward FOMC Active';
+      }
+
+      renderProbabilityBuckets(
+        't4FomcDecisionGrid',
+        wf.decision_probabilities || [],
+        wf.most_likely_decision ? wf.most_likely_decision.key : null,
+        'Keputusan FOMC (WF)',
+        'purple'
+      );
+    }
+
+    async function runFomcToneAnalyzerUI() {
+      const curTxt = (document.getElementById('t4ToneCurrentInput').value || '').trim();
+      const prevTxt = (document.getElementById('t4TonePrevInput').value || '').trim();
+      const box = document.getElementById('t4ToneResultBox');
+      const btn = document.getElementById('btnAnalyzeFomcTone');
+
+      if (!curTxt) {
+        showToast('Masukkan teks FOMC Statement / Pidato terlebih dahulu.');
+        return;
+      }
+
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menganalisis...';
+      try {
+        const resp = await fetch('/api/fomc-gdp/fomc-tone', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            statement_text: curTxt,
+            previous_statement_text: prevTxt || null,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `Tone HTTP ${resp.status}`);
+        const cur = data.current;
+        const cmp = data.comparison_vs_previous;
+
+        const scoreCls = cur.net_tone_score >= 12 ? 'text-rose-300' : (cur.net_tone_score <= -12 ? 'text-emerald-300' : 'text-amber-300');
+        const hawkBadges = (cur.hawkish_matches || []).length
+          ? cur.hawkish_matches.map(m => `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-rose-950/70 text-rose-300 border border-rose-800/60">${escapeHtml(m.phrase)} (&times;${m.count}, +${m.score})</span>`).join('')
+          : '<span class="text-xs font-mono text-slate-500">Tidak ada frasa Hawkish terdeteksi.</span>';
+        const doveBadges = (cur.dovish_matches || []).length
+          ? cur.dovish_matches.map(m => `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-800/60">${escapeHtml(m.phrase)} (&times;${m.count}, -${m.score})</span>`).join('')
+          : '<span class="text-xs font-mono text-slate-500">Tidak ada frasa Dovish terdeteksi.</span>';
+
+        const diffHtml = cmp ? `
+          <div class="pt-3 border-t border-terminal-border text-xs font-mono space-y-1.5">
+            <div class="text-slate-200">
+              <strong>Pergeseran Nada vs Statement Sebelumnya:</strong>
+              <span class="${cmp.tone_shift_delta >= 10 ? 'text-rose-300' : (cmp.tone_shift_delta <= -10 ? 'text-emerald-300' : 'text-sky-300')} font-bold">
+                ${cmp.tone_shift_delta >= 0 ? '+' : ''}${cmp.tone_shift_delta} (${escapeHtml(cmp.shift_label)})
+              </span>
+              <span class="text-slate-500">• Sebelumnya: ${cmp.previous_net_tone_score}</span>
+            </div>
+            ${(cmp.newly_added_hawkish_phrases || []).length ? `<div class="text-rose-300">+ Frasa Hawkish Baru: ${escapeHtml(cmp.newly_added_hawkish_phrases.join(', '))}</div>` : ''}
+            ${(cmp.newly_added_dovish_phrases || []).length ? `<div class="text-emerald-300">+ Frasa Dovish Baru: ${escapeHtml(cmp.newly_added_dovish_phrases.join(', '))}</div>` : ''}
+          </div>
+        ` : '';
+
+        box.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-[10px] font-mono uppercase text-slate-400">Net Tone Score (-100 Dovish s/d +100 Hawkish)</div>
+              <div class="text-2xl font-mono font-bold ${scoreCls} tabular-nums">
+                ${cur.net_tone_score >= 0 ? '+' : ''}${cur.net_tone_score} &bull; ${escapeHtml(cur.tone_label)}
+              </div>
+              <div class="text-xs font-mono text-amber-300 mt-0.5">&rarr; ${escapeHtml(cur.gold_bias)}</div>
+            </div>
+            <div class="text-right font-mono text-xs text-slate-400">
+              <div>Kata: ${cur.word_count}</div>
+              <div>Bobot Hawkish: <span class="text-rose-300 font-bold">${cur.hawkish_weight}</span> | Dovish: <span class="text-emerald-300 font-bold">${cur.dovish_weight}</span></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+            <div class="space-y-1.5">
+              <div class="text-[10px] font-mono uppercase text-rose-400">Bukti Frasa Hawkish</div>
+              <div class="flex flex-wrap gap-1.5">${hawkBadges}</div>
+            </div>
+            <div class="space-y-1.5">
+              <div class="text-[10px] font-mono uppercase text-emerald-400">Bukti Frasa Dovish</div>
+              <div class="flex flex-wrap gap-1.5">${doveBadges}</div>
+            </div>
+          </div>
+          ${diffHtml}
+        `;
+        box.classList.remove('hidden');
+      } catch (err) {
+        showToast(`Gagal menganalisis nada FOMC: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    async function loadStage4GdpOnlyUI() {
+      const banner = document.getElementById('t4GdpStatusBanner');
+      const consRaw = (document.getElementById('t4GdpConsensusInput').value || '').trim();
+      banner.classList.add('hidden');
+      let url = '/api/fomc-gdp/gdp-nowcast';
+      if (consRaw !== '' && !Number.isNaN(Number(consRaw))) {
+        url += `?consensus=${encodeURIComponent(Number(consRaw))}`;
+      }
+      try {
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `GDP HTTP ${resp.status}`);
+        renderStage4Gdp(data);
+      } catch (err) {
+        banner.textContent = `Gagal memuat GDP Nowcast: ${err.message}`;
+        banner.classList.remove('hidden');
+      }
+    }
+
+    function renderStage4Gdp(data) {
+      const banner = document.getElementById('t4GdpStatusBanner');
+      const bridgeBody = document.getElementById('t4GdpBridgeBody');
+      if (data.gdpnow_note) document.getElementById('t4GdpNote').textContent = data.gdpnow_note;
+
+      if (data.status !== 'ok') {
+        banner.textContent = data.detail || 'Insufficient Historical Data untuk GDP Nowcast.';
+        banner.classList.remove('hidden');
+        document.getElementById('t4GdpRegimeBadge').textContent = 'Insufficient Data';
+        document.getElementById('t4GdpPointVal').textContent = 'Insufficient Data';
+        renderProbabilityBuckets('t4GdpBucketsGrid', [], null, 'GDP QoQ Ann.', 'teal');
+        bridgeBody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-amber-300 font-mono">${escapeHtml(data.detail || 'Insufficient Historical Data')}</td></tr>`;
+        return;
+      }
+
+      const iv80 = (data.prediction_intervals && data.prediction_intervals.interval_80) || {};
+      const iv95 = (data.prediction_intervals && data.prediction_intervals.interval_95) || {};
+      const dp = data.directional_probabilities || {};
+      const sm = data.selected_model || {};
+      const conf = data.confidence || {};
+
+      document.getElementById('t4GdpRegimeBadge').textContent = data.growth_regime || '';
+      document.getElementById('t4GdpPointVal').textContent = `${Number(data.nowcast_point_pct).toFixed(2)}%`;
+      document.getElementById('t4GdpPrevSub').textContent =
+        `Previous (${dp.previous_period || '--'}): ${Number(dp.previous_actual || 0).toFixed(2)}%`;
+      document.getElementById('t4GdpIv80').textContent =
+        `80%: [${Number(iv80.low).toFixed(2)}% , ${Number(iv80.high).toFixed(2)}%]`;
+      document.getElementById('t4GdpIv95').textContent =
+        `95%: [${Number(iv95.low).toFixed(2)}% , ${Number(iv95.high).toFixed(2)}%]`;
+      document.getElementById('t4GdpConfVal').textContent =
+        `${conf.label || 'Low'} (${conf.available_indicators}/${conf.total_catalog_indicators} Indikator = ${conf.data_completeness_pct}%)`;
+      document.getElementById('t4GdpOosSub').textContent =
+        `OOS MAE: ${sm.oos_mae ?? '--'}% | Dir Acc: ${sm.oos_directional_accuracy_pct ?? '--'}% (n=${sm.oos_sample_size ?? '--'})`;
+
+      const rp = data.range_probabilities || {};
+      renderProbabilityBuckets(
+        't4GdpBucketsGrid',
+        rp.buckets || [],
+        rp.most_likely_bucket ? rp.most_likely_bucket.key : null,
+        'US Real GDP',
+        'teal'
+      );
+
+      bridgeBody.innerHTML = (data.component_bridge || []).map(sec => {
+        const val = Number(sec.contribution_pct_pts || 0);
+        const cls = val > 0 ? 'text-emerald-400' : (val < 0 ? 'text-rose-400' : 'text-slate-400');
+        const indList = (sec.indicators || []).map(i => `${i.series_id} (${i.contribution_pct_pts >= 0 ? '+' : ''}${Number(i.contribution_pct_pts).toFixed(2)})`).join(', ');
+        return `
+          <tr class="hover:bg-terminal-panel/70">
+            <td class="py-2.5 px-3 font-semibold text-slate-100">${escapeHtml(sec.sector)}</td>
+            <td class="py-2.5 px-3 font-mono text-[11px] text-slate-400">${escapeHtml(indList)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums ${cls}">${val >= 0 ? '+' : ''}${val.toFixed(3)} pts</td>
+            <td class="py-2.5 px-3 font-mono text-xs ${cls}">${val > 0 ? 'Mendorong Ekspansi' : (val < 0 ? 'Menahan Pertumbuhan' : 'Netral')}</td>
+          </tr>
+        `;
+      }).join('');
     }
 
     document.addEventListener('keydown', e => {
