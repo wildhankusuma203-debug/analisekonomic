@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="MacroPulse v3.0 — Full-Spectrum Auto-Analyzer 20 Seri FRED (termasuk Real Yield DFII10, US2Y, VIX & Credit Spread), Live Ticker, Simulator What-If, Chart Historis & Kalender USD Lengkap." />
-  <title>MacroPulse v3.0 — Full-Spectrum USD &amp; XAUUSD Macro Terminal</title>
+  <title>MacroPulse v4.1 — Full-Spectrum USD &amp; XAUUSD Macro Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -89,7 +89,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-100">MacroPulse</h1>
             <span class="px-2 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-500/15 text-amber-300 border border-amber-500/35">
-              v3.0 TERMINAL
+              v4.1 TERMINAL
             </span>
           </div>
           <p class="text-[11px] text-slate-400 truncate">
@@ -549,11 +549,14 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-terminal-border">
           <div>
             <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
-              FOMC POLICY LAB • KEPUTUSAN SUKU BUNGA THE FED
+              FOMC POLICY LAB • SKOR KECENDERUNGAN MODEL FRED
             </span>
             <h2 class="text-lg font-bold text-slate-100 mt-1">
-              Probabilitas Keputusan Suku Bunga FOMC (Cut / Hold / Hike)
+              Kecenderungan Kebijakan FOMC (Cut / Hold / Hike)
             </h2>
+            <p class="text-[11px] text-slate-400">
+              Skor kecenderungan model berbasis FRED &amp; spread US2Y–Fed Funds (bukan implied probability CME FedWatch).
+            </p>
           </div>
           <div id="fomcRatesStrip" class="flex items-center gap-2 text-xs font-mono">
             <span class="px-2.5 py-1 rounded bg-terminal-panel border border-terminal-border text-slate-300">Fed Funds: --</span>
@@ -823,7 +826,7 @@
     </div> <!-- END #tab-calendar -->
 
     <footer class="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">
-      MacroPulse v3.5 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20+10 Seri), Prediktor NFP 16 Indikator, FairEconomy &amp; Yahoo Finance Live &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
+      MacroPulse v4.1 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20 Seri Inti + 3 Lab High-Impact), FairEconomy &amp; Yahoo Finance Live (Gold Futures GC=F) &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
     </footer>
   </main>
 
@@ -1877,7 +1880,16 @@
         teal: 'text-teal-300',
       };
 
-      document.getElementById(containerId).innerHTML = (buckets || []).map(b => {
+      if (!buckets || !buckets.length) {
+        document.getElementById(containerId).innerHTML = `
+          <div class="col-span-full p-4 rounded-xl bg-amber-950/30 border border-amber-800/60 text-amber-200 text-xs font-mono text-center">
+            ⚠️ Data resmi belum lengkap — estimasi rentang ditunda agar tidak menampilkan angka fallback.
+          </div>
+        `;
+        return;
+      }
+
+      document.getElementById(containerId).innerHTML = buckets.map(b => {
         const isTop = b.key === mostKey;
         const st = getToneStyle(b.tone);
         const borderCls = isTop ? ringMap[highlightColor] : 'border-terminal-border bg-terminal-panel';
@@ -2032,10 +2044,11 @@
 
     function renderNfpPredictor(data) {
       const { meta, estimate, tiers } = data;
+      const baseLbl = meta.baseline_3m_avg_k !== null && meta.baseline_3m_avg_k !== undefined ? `${meta.baseline_3m_avg_k}K` : 'N/A';
       document.getElementById('nfpMetaBadge').textContent =
-        `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • Baseline 3M: ${meta.baseline_3m_avg_k}K`;
+        `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • Baseline 3M: ${baseLbl}`;
       document.getElementById('nfpEstimateSummary').textContent = estimate.summary;
-      document.getElementById('nfpPointEstimate').textContent = `~${estimate.point_estimate_k}K`;
+      document.getElementById('nfpPointEstimate').textContent = estimate.point_estimate_k !== null && estimate.point_estimate_k !== undefined ? `~${estimate.point_estimate_k}K` : 'N/A';
       document.getElementById('nfpConfidenceBand').textContent = `Rentang: ${estimate.confidence_band}`;
 
       const sc = estimate.nfp_composite_score;
@@ -2044,7 +2057,7 @@
       scEl.className = `text-2xl sm:text-3xl font-mono font-bold tabular-nums mt-0.5 ${sc >= 12 ? 'text-emerald-400' : sc <= -12 ? 'text-rose-400' : 'text-amber-300'}`;
       document.getElementById('nfpCountsLabel').textContent = `${estimate.counts.strong} Kuat / ${estimate.counts.weak} Lemah / ${estimate.counts.waiting} Tunggu`;
 
-      renderProbabilityBuckets('nfpBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Rentang NFP', 'amber');
+      renderProbabilityBuckets('nfpBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Estimasi Model NFP', 'amber');
       document.getElementById('nfpTiersContainer').innerHTML = [tiers.utama, tiers.konfirmasi, tiers.tambahan]
         .map(t => renderStrictTierTableHtml(t, 'NFP_ITEM', 'Arah NFP')).join('');
     }
@@ -2066,10 +2079,11 @@
 
     function renderCpiPredictor(data) {
       const { meta, estimate, tiers } = data;
+      const lastCpiLbl = meta.latest_official_cpi_yoy !== null && meta.latest_official_cpi_yoy !== undefined ? `${meta.latest_official_cpi_yoy}%` : 'N/A';
       document.getElementById('cpiMetaBadge').textContent =
-        `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • CPI Terakhir: ${meta.latest_official_cpi_yoy}%`;
+        `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • CPI Terakhir: ${lastCpiLbl}`;
       document.getElementById('cpiEstimateSummary').textContent = estimate.summary;
-      document.getElementById('cpiPointEstimate').textContent = `~${estimate.point_estimate_pct.toFixed(2)}%`;
+      document.getElementById('cpiPointEstimate').textContent = estimate.point_estimate_pct !== null && estimate.point_estimate_pct !== undefined ? `~${estimate.point_estimate_pct.toFixed(2)}%` : 'N/A';
       document.getElementById('cpiConfidenceBand').textContent = `Rentang: ${estimate.confidence_band}`;
 
       const sc = estimate.cpi_composite_score;
@@ -2078,7 +2092,7 @@
       scEl.className = `text-2xl sm:text-3xl font-mono font-bold tabular-nums mt-0.5 ${sc >= 12 ? 'text-emerald-400' : sc <= -12 ? 'text-rose-400' : 'text-amber-300'}`;
       document.getElementById('cpiCountsLabel').textContent = `${estimate.counts.hot} Panas / ${estimate.counts.cool} Dingin / ${estimate.counts.waiting} Tunggu`;
 
-      renderProbabilityBuckets('cpiBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Rentang CPI YoY', 'rose');
+      renderProbabilityBuckets('cpiBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Estimasi Model CPI YoY', 'rose');
       document.getElementById('cpiTiersContainer').innerHTML = [tiers.utama, tiers.tambahan]
         .map(t => renderStrictTierTableHtml(t, 'CPI_ITEM', 'Tekanan Inflasi')).join('');
     }
@@ -2104,15 +2118,15 @@
         <span class="px-2.5 py-1 rounded bg-terminal-panel border border-terminal-border text-slate-300">Fed Funds: <strong class="text-white">${escapeHtml(fomc.fed_funds_rate)}</strong></span>
         <span class="px-2.5 py-1 rounded bg-terminal-panel border border-terminal-border text-sky-300">US2Y: <strong>${escapeHtml(fomc.us2y_yield)}</strong></span>
       `;
-      renderProbabilityBuckets('fomcBucketsGrid', fomc.buckets, fomc.most_likely?.key, 'Keputusan FOMC', 'purple');
+      renderProbabilityBuckets('fomcBucketsGrid', fomc.buckets, fomc.most_likely?.key, 'Kecenderungan Model', 'purple');
       document.getElementById('fomcTableContainer').innerHTML = renderStrictTierTableHtml({
         title: 'Indikator Resmi Penentu Kebijakan FOMC (6 Seri FRED)',
         score: fomc.score,
         items: fomc.items,
       }, 'FOMC_ITEM', 'Arah FOMC');
 
-      document.getElementById('gdpPointEstimate').textContent = `~${gdp.point_estimate_pct.toFixed(2)}%`;
-      renderProbabilityBuckets('gdpBucketsGrid', gdp.buckets, gdp.most_likely?.key, 'Rentang GDP QoQ', 'teal');
+      document.getElementById('gdpPointEstimate').textContent = gdp.point_estimate_pct !== null && gdp.point_estimate_pct !== undefined ? `~${gdp.point_estimate_pct.toFixed(2)}%` : 'N/A';
+      renderProbabilityBuckets('gdpBucketsGrid', gdp.buckets, gdp.most_likely?.key, 'Estimasi Model GDP', 'teal');
       document.getElementById('gdpTableContainer').innerHTML = renderStrictTierTableHtml({
         title: 'Indikator Resmi Pertumbuhan GDP AS (5 Seri FRED)',
         score: gdp.score,

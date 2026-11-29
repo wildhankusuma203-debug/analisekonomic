@@ -323,7 +323,7 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "description": "Indeks sentimen & ekspektasi konsumen University of Michigan.",
         "education": "Survei kepercayaan rumah tangga AS terhadap kondisi keuangan & prospek ekonomi. Penurunan tajam sering mendahului pelemahan belanja ritel.",
     },
-    # 4. Klaster Risk Regime & Safe-Haven (Detektor Stres Pasar)
+    # 4. Klaster Risk Regime & Safe-Haven (Detektor Stres Pasar — Berbasis Level)
     {
         "series_id": "VIXCLS",
         "name": "CBOE Volatility Index (VIX)",
@@ -331,14 +331,16 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "cluster": "regime",
         "cluster_label": "Risk Regime & Safe-Haven (Stres Pasar)",
         "units": "lin",
-        "direction": -1,  # Inversi: VIX naik = Risk-Off / Safe-Haven Bid (Bullish Gold)
+        "direction": -1,  # Inversi level: VIX tinggi (>16.5) = Risk-Off / Safe-Haven Bid (Bullish Gold)
+        "score_mode": "level",
+        "level_neutral": 16.5,
         "weight": 55,
-        "scale": 4.0,
+        "scale": 8.0,
         "display_format": "pts",
         "frequency": "Harian",
         "target_line": 20.0,
-        "description": "Indeks ketakutan pasar saham AS (Inversi: VIX > 20 memicu arus Safe-Haven ke Emas).",
-        "education": "Saat VIX melonjak (>20-25), investor global cenderung keluar dari aset berisiko dan memburu emas sebagai aset lindung nilai (Safe-Haven Bid), bahkan saat USD sedang kuat.",
+        "description": "Indeks ketakutan pasar saham AS (Berbasis Level: VIX > 20 memicu arus Safe-Haven ke Emas).",
+        "education": "Dinilai berdasarkan LEVEL (bukan sekadar delta harian). Saat VIX tinggi (>20-25), investor global cenderung memburu emas sebagai Safe-Haven Bid meskipun VIX sedikit terkoreksi dari puncaknya.",
     },
     {
         "series_id": "BAMLH0A0HYM2",
@@ -347,14 +349,16 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "cluster": "regime",
         "cluster_label": "Risk Regime & Safe-Haven (Stres Pasar)",
         "units": "lin",
-        "direction": -1,  # Inversi: Spread melebar = stres kredit (Dovish Fed / Bullish Gold)
+        "direction": -1,  # Inversi level: Spread lebar (>3.5%) = stres kredit (Dovish Fed / Bullish Gold)
+        "score_mode": "level",
+        "level_neutral": 3.5,
         "weight": 45,
-        "scale": 0.45,
+        "scale": 1.5,
         "display_format": "pct",
         "frequency": "Harian",
         "target_line": 4.0,
-        "description": "Selisih yield obligasi korporasi High-Yield vs Treasury (Inversi: melebar = stres pasar).",
-        "education": "Melebarnya credit spread menandakan pengetatan likuiditas & risiko kredit meningkat. Kondisi ini menekan The Fed untuk melonggar dan mendukung XAUUSD.",
+        "description": "Selisih yield obligasi korporasi High-Yield vs Treasury (Berbasis Level: >4% = stres pasar).",
+        "education": "Dinilai berdasarkan LEVEL stres kredit. Melebarnya credit spread menandakan pengetatan likuiditas & risiko kredit meningkat yang mendukung XAUUSD.",
     },
 ]
 
@@ -365,9 +369,11 @@ CLUSTER_WEIGHTS = {
     "regime": 0.10,
 }
 
+APP_VERSION = "4.1.0"
+
 app = FastAPI(
-    title="MacroPulse API v3.0 — Full-Spectrum USD & XAUUSD Auto-Analyzer",
-    version="3.0.0",
+    title="MacroPulse API v4.1 — Full-Spectrum USD & XAUUSD Auto-Analyzer",
+    version=APP_VERSION,
 )
 
 app.add_middleware(
@@ -443,10 +449,16 @@ def classify_usd_event(title: str) -> Tuple[str, str, int]:
     ]
     direction = -1 if any(k in t for k in inverse_keywords) else 1
 
+    # Explicit disambiguation before broad keyword checks
+    if "nonfarm productivity" in t or "non-farm productivity" in t:
+        return ("[GROWTH/PMI -> GDP/FOMC]", "growth", direction)
+    if "unit labor" in t or "employment cost" in t:
+        return ("[INFLATION -> CPI/PCE]", "inflation", direction)
+
     labor_kw = [
         "non-farm", "nonfarm", "nfp", "adp", "jolts", "unemployment",
         "jobless", "claims", "employment", "payroll", "hourly earnings",
-        "labor", "labour", "challenger", "unit labor", "wage",
+        "labor", "labour", "challenger", "wage",
     ]
     if any(k in t for k in labor_kw):
         return ("[LABOR -> NFP]", "labor", direction)
@@ -552,8 +564,48 @@ def signal_from_score(score: float) -> Dict[str, str]:
 _FRED_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _CALENDAR_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
 _MARKET_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
-CACHE_TTL_SECONDS = 60.0
+_LAST_FORCE_REFRESH: Dict[str, float] = {}
+
+CALENDAR_CACHE_TTL_SECONDS = 60.0
 MARKET_CACHE_TTL_SECONDS = 45.0
+REFRESH_COOLDOWN_SECONDS = 30.0
+
+
+def _fred_ttl_for_frequency(freq: str) -> float:
+    f = (freq or "").lower()
+    if "harian" in f:
+        return 300.0
+    if "mingguan" in f:
+        return 900.0
+    return 3600.0  # Bulanan / Kuartalan
+
+
+def _safe_error_message(exc: Optional[Exception]) -> str:
+    """Return a sanitized error label without URLs or query parameters (never leak API keys)."""
+    if exc is None:
+        return "Unknown error"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx.TimeoutException):
+        return "Request timeout"
+    if isinstance(exc, httpx.RequestError):
+        return f"Network error ({type(exc).__name__})"
+    return type(exc).__name__
+
+
+def _can_force_refresh(route_key: str, refresh: bool, token: Optional[str] = None) -> bool:
+    """Allow force-refresh only if optional REFRESH_TOKEN matches and 30s cooldown has elapsed."""
+    if not refresh:
+        return False
+    expected_token = os.getenv("REFRESH_TOKEN", "").strip()
+    if expected_token and (token or "").strip() != expected_token:
+        return False
+    now_ts = time.time()
+    last_ts = _LAST_FORCE_REFRESH.get(route_key, 0.0)
+    if (now_ts - last_ts) < REFRESH_COOLDOWN_SECONDS:
+        return False
+    _LAST_FORCE_REFRESH[route_key] = now_ts
+    return True
 
 
 def _is_valid_number(raw: Any) -> bool:
@@ -575,8 +627,9 @@ async def fetch_fred_series(
 ) -> Dict[str, Any]:
     series_id = cfg["series_id"]
     now_ts = time.time()
+    ttl = _fred_ttl_for_frequency(cfg.get("frequency", "Bulanan"))
     cached = _FRED_CACHE.get(series_id)
-    if not refresh and cached and (now_ts - cached[0]) < CACHE_TTL_SECONDS:
+    if not refresh and cached and (now_ts - cached[0]) < ttl:
         return cached[1]
 
     params = {
@@ -609,23 +662,26 @@ async def fetch_fred_series(
             prev_val = float(prev["value"])
             delta_val = actual_val - prev_val
 
-            # 1-period delta score (70% weight)
-            mom_raw = (delta_val / cfg["scale"]) * cfg["direction"] * 100.0
-            mom_score = clamp(mom_raw, -100.0, 100.0)
-
-            # 3-period moving average trend score (30% weight, anti-noise)
             vals_desc = [float(o["value"]) for o in observations]
             ma3_slice = vals_desc[1:4] if len(vals_desc) >= 4 else vals_desc[1:]
             ma3_val = sum(ma3_slice) / len(ma3_slice) if ma3_slice else prev_val
             trend_delta = actual_val - ma3_val
-            trend_raw = (trend_delta / (cfg["scale"] * 1.25)) * cfg["direction"] * 100.0
-            trend_score = clamp(trend_raw, -100.0, 100.0)
 
-            # Hybrid anti-noise score
-            score = round(clamp((mom_score * 0.70) + (trend_score * 0.30), -100.0, 100.0), 1)
+            if cfg.get("score_mode") == "level":
+                # Level-based scoring (e.g. VIX, HY Credit Spread) so high stress stays Dovish/Safe-Haven
+                neutral_lvl = float(cfg.get("level_neutral", 0.0))
+                level_raw = ((actual_val - neutral_lvl) / cfg["scale"]) * cfg["direction"] * 100.0
+                score = round(clamp(level_raw, -100.0, 100.0), 1)
+            else:
+                # 1-period delta score (70% weight) + 3-period MA trend score (30% weight, anti-noise)
+                mom_raw = (delta_val / cfg["scale"]) * cfg["direction"] * 100.0
+                mom_score = clamp(mom_raw, -100.0, 100.0)
+                trend_raw = (trend_delta / (cfg["scale"] * 1.25)) * cfg["direction"] * 100.0
+                trend_score = clamp(trend_raw, -100.0, 100.0)
+                score = round(clamp((mom_score * 0.70) + (trend_score * 0.30), -100.0, 100.0), 1)
+
             sig = signal_from_score(score)
 
-            # 3-period trend direction label
             if abs(trend_delta) <= cfg["scale"] * 0.12:
                 trend_3p = "Datar"
             elif trend_delta > 0:
@@ -633,7 +689,6 @@ async def fetch_fred_series(
             else:
                 trend_3p = "Turun 3P"
 
-            # Historical Z-score (over available window up to 18 obs)
             z_score: Optional[float] = None
             if len(vals_desc) >= 6:
                 mean_v = sum(vals_desc) / len(vals_desc)
@@ -642,7 +697,6 @@ async def fetch_fred_series(
                 if std_v > 1e-9:
                     z_score = round((actual_val - mean_v) / std_v, 2)
 
-            # Chronological history for sparklines & chart modal
             history = [
                 {"date": obs["date"], "value": round(float(obs["value"]), 4)}
                 for obs in reversed(observations)
@@ -722,7 +776,7 @@ async def fetch_fred_series(
         "tone": "neutral",
         "history": [],
         "status": "error",
-        "error": str(last_exc) if last_exc else "Unknown error",
+        "error": _safe_error_message(last_exc),
     }
 
 
@@ -738,7 +792,7 @@ async def _fetch_single_yahoo_quote(
         resp = await client.get(
             url,
             params={"interval": "1d", "range": "5d"},
-            headers={"User-Agent": "Mozilla/5.0 (compatible; MacroPulse/3.0)"},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MacroPulse/4.1)"},
             timeout=4.0,
         )
         resp.raise_for_status()
@@ -747,18 +801,26 @@ async def _fetch_single_yahoo_quote(
         if not result:
             raise ValueError("Empty Yahoo chart response")
         meta = result.get("meta", {})
-        price = meta.get("regularMarketPrice")
-        prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+        closes = [
+            float(c) for c in (result.get("indicators", {}).get("quote", [{}])[0].get("close") or [])
+            if _is_valid_number(c)
+        ]
 
-        if price is None:
-            closes = [c for c in (result.get("indicators", {}).get("quote", [{}])[0].get("close") or []) if c is not None]
+        price = meta.get("regularMarketPrice")
+        if not _is_valid_number(price):
             if not closes:
                 raise ValueError("No close prices")
             price = closes[-1]
-            prev_close = closes[-2] if len(closes) >= 2 else price
-
         price = float(price)
-        prev_close = float(prev_close) if prev_close else price
+
+        # Use yesterday's daily close (closes[-2]), NEVER chartPreviousClose (which is 5d ago!)
+        if len(closes) >= 2:
+            prev_close = closes[-2]
+        elif _is_valid_number(meta.get("previousClose")):
+            prev_close = float(meta["previousClose"])
+        else:
+            prev_close = price
+
         change = price - prev_close
         change_pct = (change / prev_close * 100.0) if prev_close else 0.0
 
@@ -782,7 +844,7 @@ async def _fetch_single_yahoo_quote(
             "change_pct": 0.0,
             "change_pct_fmt": "-",
             "status": "error",
-            "error": str(exc),
+            "error": _safe_error_message(exc),
         }
 
 
@@ -796,7 +858,7 @@ async def fetch_market_quotes(
         return _MARKET_CACHE[1]
 
     xau, dxy, us10y = await asyncio.gather(
-        _fetch_single_yahoo_quote(client, "GC=F", "XAUUSD (Gold)", decimals=2),
+        _fetch_single_yahoo_quote(client, "GC=F", "Gold Futures (GC=F)", decimals=2),
         _fetch_single_yahoo_quote(client, "DX-Y.NYB", "DXY (US Dollar)", decimals=2),
         _fetch_single_yahoo_quote(client, "^TNX", "US10Y Live", decimals=2, suffix="%"),
     )
@@ -845,11 +907,11 @@ async def fetch_faireconomy_usd(
 ) -> Dict[str, Any]:
     global _CALENDAR_CACHE
     now_ts = time.time()
-    if not refresh and _CALENDAR_CACHE and (now_ts - _CALENDAR_CACHE[0]) < CACHE_TTL_SECONDS:
+    if not refresh and _CALENDAR_CACHE and (now_ts - _CALENDAR_CACHE[0]) < CALENDAR_CACHE_TTL_SECONDS:
         return _CALENDAR_CACHE[1]
 
     try:
-        headers = {"User-Agent": "MacroPulse/3.0 (FastAPI Serverless)"}
+        headers = {"User-Agent": "MacroPulse/4.1 (FastAPI Serverless)"}
         raw_events: Optional[List[Dict[str, Any]]] = None
         last_err: Optional[Exception] = None
 
@@ -882,12 +944,14 @@ async def fetch_faireconomy_usd(
         }
 
         actual_surprises: List[float] = []
+        energy_exclude_kw = ("crude oil inventories", "natural gas storage", "api weekly")
 
         for ev in raw_events:
             if str(ev.get("country", "")).upper() != "USD":
                 continue
 
             title = str(ev.get("title", "")).strip()
+            title_low = title.lower()
             impact = str(ev.get("impact", "Low")).strip() or "Low"
             if impact in impact_counts:
                 impact_counts[impact] += 1
@@ -926,18 +990,25 @@ async def fetch_faireconomy_usd(
                 comparison_basis = "Actual vs Forecast" if forecast_num is not None else "Actual vs Previous"
                 diff = actual_num - ref_num
                 effective_diff = diff * direction
+                is_macro_surprise = (
+                    impact == "High"
+                    and forecast_num is not None
+                    and not any(k in title_low for k in energy_exclude_kw)
+                )
                 if abs(diff) > 1e-9:
                     delta_str = _fmt_delta(diff, actual_str or forecast_str)
                     if effective_diff > 0:
                         usd_effect = "Bullish USD (Aktual > Target)" if direction == 1 else "Bullish USD (Inversi Kuat)"
                         gold_effect = "Bearish XAUUSD"
                         effect_tone = "hawkish"
-                        actual_surprises.append(1.0 if impact == "High" else 0.5)
+                        if is_macro_surprise:
+                            actual_surprises.append(1.0)
                     else:
                         usd_effect = "Bearish USD (Aktual < Target)" if direction == 1 else "Bearish USD (Inversi Lemah)"
                         gold_effect = "Bullish XAUUSD"
                         effect_tone = "dovish"
-                        actual_surprises.append(-1.0 if impact == "High" else -0.5)
+                        if is_macro_surprise:
+                            actual_surprises.append(-1.0)
                 else:
                     delta_str = "0 (In-Line)"
                     usd_effect = "In-Line (Sesuai Konsensus)"
@@ -989,7 +1060,6 @@ async def fetch_faireconomy_usd(
 
         usd_events.sort(key=lambda x: x["timestamp"])
 
-        # Find next upcoming High-Impact USD event for live countdown
         now_epoch = time.time()
         upcoming_high = [
             e for e in usd_events
@@ -1023,7 +1093,7 @@ async def fetch_faireconomy_usd(
     except Exception as exc:
         return {
             "status": "error",
-            "error": str(exc),
+            "error": _safe_error_message(exc),
             "total_usd_events": 0,
             "impact_counts": {"High": 0, "Medium": 0, "Low": 0, "Holiday": 0},
             "cluster_counts": {},
@@ -1313,7 +1383,8 @@ def build_high_impact_predictions(
 async def health_check() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "service": "MacroPulse v3.0 FastAPI Serverless",
+        "service": f"MacroPulse v{APP_VERSION} FastAPI Serverless",
+        "version": APP_VERSION,
         "fred_api_configured": bool(os.getenv("FRED_API_KEY")),
         "series_count": len(FRED_SERIES_CONFIG),
         "timestamp_wib": datetime.now(WIB_TZ).strftime("%d %b %Y • %H:%M:%S WIB"),
@@ -1324,10 +1395,12 @@ async def health_check() -> Dict[str, Any]:
 @app.get("/macro-data")
 async def get_macro_data(
     response: Response,
-    refresh: bool = Query(default=False, description="Set true untuk bypass CDN cache"),
+    refresh: bool = Query(default=False, description="Set true untuk bypass cache (cooldown 30s)"),
+    token: Optional[str] = Query(default=None, description="Opsional REFRESH_TOKEN"),
 ) -> JSONResponse:
     started = time.perf_counter()
     fred_api_key = os.getenv("FRED_API_KEY", "").strip()
+    effective_refresh = _can_force_refresh("macro-data", refresh, token)
 
     timeout = httpx.Timeout(8.0, connect=4.0)
     limits = httpx.Limits(max_connections=30, max_keepalive_connections=25)
@@ -1335,11 +1408,11 @@ async def get_macro_data(
 
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
         fred_tasks = [
-            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=refresh)
+            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=effective_refresh)
             for cfg in FRED_SERIES_CONFIG
         ]
-        calendar_task = fetch_faireconomy_usd(client, refresh=refresh)
-        market_task = fetch_market_quotes(client, refresh=refresh)
+        calendar_task = fetch_faireconomy_usd(client, refresh=effective_refresh)
+        market_task = fetch_market_quotes(client, refresh=effective_refresh)
         results = await asyncio.gather(calendar_task, market_task, *fred_tasks)
 
     calendar_data: Dict[str, Any] = results[0]
@@ -1501,7 +1574,7 @@ async def get_macro_data(
     payload = {
         "meta": {
             "app": "MacroPulse",
-            "version": "3.0.0",
+            "version": APP_VERSION,
             "synced_wib": synced_wib,
             "synced_iso": now_wib.isoformat(),
             "elapsed_ms": elapsed_ms,
@@ -1510,7 +1583,7 @@ async def get_macro_data(
             "fred_api_configured": bool(fred_api_key),
             "calendar_status": calendar_data["status"],
             "calendar_total_usd": calendar_data["total_usd_events"],
-            "refresh_forced": refresh,
+            "refresh_forced": effective_refresh,
         },
         "market_quotes": market_quotes,
         "divergence": divergence,
@@ -2045,9 +2118,11 @@ def _avg_valid_score(items: List[Dict[str, Any]]) -> Tuple[Optional[float], int,
 async def get_nfp_predictor(
     response: Response,
     refresh: bool = Query(default=False),
+    token: Optional[str] = Query(default=None),
 ) -> JSONResponse:
     started = time.perf_counter()
     fred_api_key = os.getenv("FRED_API_KEY", "").strip()
+    effective_refresh = _can_force_refresh("nfp-predictor", refresh, token)
 
     core_ids = {"ICSA", "CCSA", "JTSJOL", "PAYEMS", "UMCSENT", "INDPRO"}
     core_cfgs = [c for c in FRED_SERIES_CONFIG if c["series_id"] in core_ids]
@@ -2059,10 +2134,10 @@ async def get_nfp_predictor(
 
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
         fred_tasks = [
-            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=refresh)
+            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=effective_refresh)
             for cfg in all_needed
         ]
-        cal_task = fetch_faireconomy_usd(client, refresh=refresh)
+        cal_task = fetch_faireconomy_usd(client, refresh=effective_refresh)
         results = await asyncio.gather(cal_task, *fred_tasks)
 
     calendar_data: Dict[str, Any] = results[0]
@@ -2202,8 +2277,8 @@ async def get_nfp_predictor(
             signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
         _build_strict_indicator_item(
-            16, "tambahan", "Conference Board Employment Trends Index",
-            "Menggabungkan sejumlah indikator untuk membaca tren ketenagakerjaan",
+            16, "tambahan", "ETI-Proxy (Komposit 5 Seri FRED)",
+            "Proksi tren ketenagakerjaan gabungan dari 5 seri resmi FRED (bukan angka resmi Conference Board)",
             eti_synthetic, None,
             "Komposit 5 Seri FRED", calendar_only=False, is_inverse=False,
             signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
@@ -2214,15 +2289,21 @@ async def get_nfp_predictor(
     sb, valid_b, wait_b = _avg_valid_score(tier_b)
     sc, valid_c, wait_c = _avg_valid_score(tier_c)
 
-    # Re-normalize tier weights across only tiers that have valid released data
     tier_pairs = [(sa, 0.55), (sb, 0.30), (sc, 0.15)]
     active_w = sum(w for s, w in tier_pairs if s is not None)
     nfp_composite = round(
         clamp(sum(s * w for s, w in tier_pairs if s is not None) / active_w, -100.0, 100.0), 1
     ) if active_w > 0 else 0.0
 
+    all_16 = tier_a + tier_b + tier_c
+    valid_items = [i for i in all_16 if i["included_in_score"] and i["score"] is not None]
+    waiting_count = len(all_16) - len(valid_items)
+    strong_cnt = sum(1 for i in valid_items if i["score"] >= 12)
+    weak_cnt = sum(1 for i in valid_items if i["score"] <= -12)
+    neutral_cnt = len(valid_items) - strong_cnt - weak_cnt
+
     payems = fred_map.get("PAYEMS")
-    base_nfp_k = 130.0
+    base_nfp_k: Optional[float] = None
     latest_nfp_k: Optional[float] = None
     if payems and payems.get("status") == "ok" and payems.get("history"):
         hist_vals = [h["value"] for h in payems["history"]]
@@ -2230,54 +2311,66 @@ async def get_nfp_predictor(
         recent3 = hist_vals[-3:] if len(hist_vals) >= 3 else hist_vals
         base_nfp_k = sum(recent3) / len(recent3)
 
-    est_nfp_k = round(base_nfp_k + (nfp_composite * 0.90), 0)
-    est_low_k = round(est_nfp_k - 30.0, 0)
-    est_high_k = round(est_nfp_k + 30.0, 0)
-    sigma = 45.0
+    data_incomplete = (base_nfp_k is None) or (len(valid_items) < 3)
+    buckets: List[Dict[str, Any]] = []
+    most_likely: Optional[Dict[str, Any]] = None
+    est_nfp_k: Optional[int] = None
+    confidence_band = "Data Tidak Lengkap"
 
-    p_under_50 = _normal_cdf(50.0, est_nfp_k, sigma)
-    p_50_100 = _normal_cdf(100.0, est_nfp_k, sigma) - p_under_50
-    p_100_150 = _normal_cdf(150.0, est_nfp_k, sigma) - _normal_cdf(100.0, est_nfp_k, sigma)
-    p_over_150 = 1.0 - _normal_cdf(150.0, est_nfp_k, sigma)
+    if not data_incomplete and base_nfp_k is not None:
+        est_f = round(base_nfp_k + (nfp_composite * 0.90), 0)
+        est_nfp_k = int(est_f)
+        est_low_k = int(round(est_f - 45.0, 0))
+        est_high_k = int(round(est_f + 45.0, 0))
+        confidence_band = f"{est_low_k}K – {est_high_k}K"
+        sigma = 65.0  # Wider sigma reflecting historical NFP surprise + revision variance
 
-    buckets = [
-        {
-            "key": "under_50k", "label": "Di bawah 50K", "range": "< 50K",
-            "probability_pct": round(p_under_50 * 100.0, 1),
-            "regime": "Sangat Lemah / Resesi Ringan",
-            "xauusd_impact": "STRONG BULLISH XAUUSD", "dxy_impact": "STRONG BEARISH DXY",
-            "tone": "dovish_strong",
-        },
-        {
-            "key": "50k_100k", "label": "50K – 100K", "range": "50K – 100K",
-            "probability_pct": round(p_50_100 * 100.0, 1),
-            "regime": "Melambat / Pendinginan Kerja",
-            "xauusd_impact": "BULLISH XAUUSD", "dxy_impact": "BEARISH DXY",
-            "tone": "dovish",
-        },
-        {
-            "key": "100k_150k", "label": "100K – 150K", "range": "100K – 150K",
-            "probability_pct": round(p_100_150 * 100.0, 1),
-            "regime": "Moderat / Dekat Konsensus",
-            "xauusd_impact": "NETRAL / TWO-WAY", "dxy_impact": "NETRAL / KONSOLIDASI",
-            "tone": "neutral",
-        },
-        {
-            "key": "over_150k", "label": "Di atas 150K", "range": "> 150K",
-            "probability_pct": round(p_over_150 * 100.0, 1),
-            "regime": "Kuat / Pasar Kerja Ketat",
-            "xauusd_impact": "BEARISH XAUUSD", "dxy_impact": "BULLISH DXY",
-            "tone": "hawkish",
-        },
-    ]
+        p_under_50 = _normal_cdf(50.0, est_f, sigma)
+        p_50_100 = _normal_cdf(100.0, est_f, sigma) - p_under_50
+        p_100_150 = _normal_cdf(150.0, est_f, sigma) - _normal_cdf(100.0, est_f, sigma)
+        p_over_150 = 1.0 - _normal_cdf(150.0, est_f, sigma)
 
-    most_likely = max(buckets, key=lambda b: b["probability_pct"])
-    all_16 = tier_a + tier_b + tier_c
-    valid_items = [i for i in all_16 if i["included_in_score"] and i["score"] is not None]
-    waiting_count = len(all_16) - len(valid_items)
-    strong_cnt = sum(1 for i in valid_items if i["score"] >= 12)
-    weak_cnt = sum(1 for i in valid_items if i["score"] <= -12)
-    neutral_cnt = len(valid_items) - strong_cnt - weak_cnt
+        buckets = [
+            {
+                "key": "under_50k", "label": "Di bawah 50K", "range": "< 50K",
+                "probability_pct": round(p_under_50 * 100.0, 1),
+                "regime": "Sangat Lemah / Resesi Ringan",
+                "xauusd_impact": "STRONG BULLISH XAUUSD", "dxy_impact": "STRONG BEARISH DXY",
+                "tone": "dovish_strong",
+            },
+            {
+                "key": "50k_100k", "label": "50K – 100K", "range": "50K – 100K",
+                "probability_pct": round(p_50_100 * 100.0, 1),
+                "regime": "Melambat / Pendinginan Kerja",
+                "xauusd_impact": "BULLISH XAUUSD", "dxy_impact": "BEARISH DXY",
+                "tone": "dovish",
+            },
+            {
+                "key": "100k_150k", "label": "100K – 150K", "range": "100K – 150K",
+                "probability_pct": round(p_100_150 * 100.0, 1),
+                "regime": "Moderat / Dekat Konsensus",
+                "xauusd_impact": "NETRAL / TWO-WAY", "dxy_impact": "NETRAL / KONSOLIDASI",
+                "tone": "neutral",
+            },
+            {
+                "key": "over_150k", "label": "Di atas 150K", "range": "> 150K",
+                "probability_pct": round(p_over_150 * 100.0, 1),
+                "regime": "Kuat / Pasar Kerja Ketat",
+                "xauusd_impact": "BEARISH XAUUSD", "dxy_impact": "BULLISH DXY",
+                "tone": "hawkish",
+            },
+        ]
+        most_likely = max(buckets, key=lambda b: b["probability_pct"])
+        summary_text = (
+            f"Estimasi model memakai {len(valid_items)}/16 data resmi valid ({waiting_count} menunggu rilis). "
+            f"Skor NFP {nfp_composite:+.1f} + baseline 3M ({base_nfp_k:.0f}K) → kisaran {confidence_band} (titik tengah ~{est_nfp_k}K, σ=65K). "
+            f"Zona kecenderungan tertinggi: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
+        )
+    else:
+        summary_text = (
+            "⚠️ Data resmi tidak lengkap (baseline PAYEMS atau indikator inti FRED belum termuat). "
+            "Estimasi rentang NFP ditunda agar tidak menampilkan angka fallback."
+        )
 
     elapsed_ms = round((time.perf_counter() - started) * 1000)
     payload = {
@@ -2287,12 +2380,14 @@ async def get_nfp_predictor(
             "waiting_release_count": waiting_count,
             "elapsed_ms": elapsed_ms,
             "latest_official_nfp_k": round(latest_nfp_k, 0) if latest_nfp_k is not None else None,
-            "baseline_3m_avg_k": round(base_nfp_k, 1),
+            "baseline_3m_avg_k": round(base_nfp_k, 1) if base_nfp_k is not None else None,
+            "refresh_forced": effective_refresh,
         },
         "estimate": {
+            "data_incomplete": data_incomplete,
             "nfp_composite_score": nfp_composite,
-            "point_estimate_k": int(est_nfp_k),
-            "confidence_band": f"{int(est_low_k)}K – {int(est_high_k)}K",
+            "point_estimate_k": est_nfp_k,
+            "confidence_band": confidence_band,
             "most_likely_bucket": most_likely,
             "buckets": buckets,
             "counts": {
@@ -2301,12 +2396,7 @@ async def get_nfp_predictor(
                 "weak": weak_cnt,
                 "waiting": waiting_count,
             },
-            "summary": (
-                f"Hanya memakai {len(valid_items)}/16 data resmi yang sudah rilis valid ({waiting_count} menunggu rilis). "
-                f"Skor NFP {nfp_composite:+.1f} + baseline 3M ({base_nfp_k:.0f}K) mengestimasi NFP di kisaran "
-                f"{int(est_low_k)}K – {int(est_high_k)}K (titik tengah ~{int(est_nfp_k)}K). "
-                f"Zona paling mungkin: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
-            ),
+            "summary": summary_text,
         },
         "tiers": {
             "utama": {
@@ -2327,7 +2417,7 @@ async def get_nfp_predictor(
         },
     }
 
-    cache_header = "no-store, no-cache, must-revalidate" if refresh else "s-maxage=60, stale-while-revalidate=60"
+    cache_header = "no-store, no-cache, must-revalidate" if effective_refresh else "s-maxage=60, stale-while-revalidate=60"
     return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
 
 
@@ -2336,9 +2426,11 @@ async def get_nfp_predictor(
 async def get_cpi_predictor(
     response: Response,
     refresh: bool = Query(default=False),
+    token: Optional[str] = Query(default=None),
 ) -> JSONResponse:
     started = time.perf_counter()
     fred_api_key = os.getenv("FRED_API_KEY", "").strip()
+    effective_refresh = _can_force_refresh("cpi-predictor", refresh, token)
 
     core_ids = {"WPSFD49207", "CES0500000003", "CPIAUCSL", "CPILFESL", "T5YIE"}
     core_cfgs = [c for c in FRED_SERIES_CONFIG if c["series_id"] in core_ids]
@@ -2350,10 +2442,10 @@ async def get_cpi_predictor(
 
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
         fred_tasks = [
-            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=refresh)
+            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=effective_refresh)
             for cfg in all_needed
         ]
-        cal_task = fetch_faireconomy_usd(client, refresh=refresh)
+        cal_task = fetch_faireconomy_usd(client, refresh=effective_refresh)
         results = await asyncio.gather(cal_task, *fred_tasks)
 
     calendar_data: Dict[str, Any] = results[0]
@@ -2474,57 +2566,83 @@ async def get_cpi_predictor(
         clamp(sum(s * w for s, w in tier_pairs if s is not None) / active_w, -100.0, 100.0), 1
     ) if active_w > 0 else 0.0
 
-    # Baseline from latest official Headline CPI YoY (CPIAUCSL)
-    cpi_series = fred_map.get("CPIAUCSL")
-    base_cpi = float(cpi_series["actual"]) if (cpi_series and cpi_series.get("status") == "ok" and cpi_series.get("actual") is not None) else 2.7
-    est_cpi = round(base_cpi + (cpi_composite * 0.0045), 2)
-    est_low = round(est_cpi - 0.15, 2)
-    est_high = round(est_cpi + 0.15, 2)
-    sigma = 0.25
-
-    p_under_23 = _normal_cdf(2.3, est_cpi, sigma)
-    p_23_27 = _normal_cdf(2.7, est_cpi, sigma) - p_under_23
-    p_27_31 = _normal_cdf(3.1, est_cpi, sigma) - _normal_cdf(2.7, est_cpi, sigma)
-    p_over_31 = 1.0 - _normal_cdf(3.1, est_cpi, sigma)
-
-    buckets = [
-        {
-            "key": "under_23", "label": "Di bawah 2.3%", "range": "< 2.3% YoY",
-            "probability_pct": round(p_under_23 * 100.0, 1),
-            "regime": "Disinflasi Kuat (Dekat Target 2%)",
-            "xauusd_impact": "STRONG BULLISH XAUUSD", "dxy_impact": "STRONG BEARISH DXY",
-            "tone": "dovish_strong",
-        },
-        {
-            "key": "23_27", "label": "2.3% – 2.7%", "range": "2.3% – 2.7% YoY",
-            "probability_pct": round(p_23_27 * 100.0, 1),
-            "regime": "Inflasi Melandai / Terkendali",
-            "xauusd_impact": "BULLISH XAUUSD", "dxy_impact": "BEARISH DXY",
-            "tone": "dovish",
-        },
-        {
-            "key": "27_31", "label": "2.7% – 3.1%", "range": "2.7% – 3.1% YoY",
-            "probability_pct": round(p_27_31 * 100.0, 1),
-            "regime": "Inflasi Sticky / Panas Moderat",
-            "xauusd_impact": "BEARISH XAUUSD", "dxy_impact": "BULLISH DXY",
-            "tone": "hawkish",
-        },
-        {
-            "key": "over_31", "label": "Di atas 3.1%", "range": "> 3.1% YoY",
-            "probability_pct": round(p_over_31 * 100.0, 1),
-            "regime": "Inflasi Panas (Higher-for-Longer)",
-            "xauusd_impact": "STRONG BEARISH XAUUSD", "dxy_impact": "STRONG BULLISH DXY",
-            "tone": "hawkish_strong",
-        },
-    ]
-
-    most_likely = max(buckets, key=lambda b: b["probability_pct"])
     all_14 = tier_a + tier_b
     valid_items = [i for i in all_14 if i["included_in_score"] and i["score"] is not None]
     waiting_count = len(all_14) - len(valid_items)
     hot_cnt = sum(1 for i in valid_items if i["score"] >= 12)
     cool_cnt = sum(1 for i in valid_items if i["score"] <= -12)
     neutral_cnt = len(valid_items) - hot_cnt - cool_cnt
+
+    # Baseline from latest official Headline CPI YoY (CPIAUCSL) — NO silent 2.7% fallback!
+    cpi_series = fred_map.get("CPIAUCSL")
+    base_cpi: Optional[float] = None
+    if cpi_series and cpi_series.get("status") == "ok" and cpi_series.get("actual") is not None:
+        base_cpi = float(cpi_series["actual"])
+
+    data_incomplete = (base_cpi is None) or (len(valid_items) < 3)
+    buckets: List[Dict[str, Any]] = []
+    most_likely: Optional[Dict[str, Any]] = None
+    est_cpi: Optional[float] = None
+    confidence_band = "Data Tidak Lengkap"
+
+    if not data_incomplete and base_cpi is not None:
+        est_cpi = round(base_cpi + (cpi_composite * 0.0045), 2)
+        est_low = round(est_cpi - 0.20, 2)
+        est_high = round(est_cpi + 0.20, 2)
+        confidence_band = f"{est_low:.2f}% – {est_high:.2f}%"
+        sigma = 0.30
+
+        # Dynamic buckets centered around current official CPI YoY (stays relevant in any inflation regime)
+        center = round(base_cpi, 1)
+        b_low = round(center - 0.4, 1)
+        b_high = round(center + 0.4, 1)
+
+        p_1 = _normal_cdf(b_low, est_cpi, sigma)
+        p_2 = _normal_cdf(center, est_cpi, sigma) - p_1
+        p_3 = _normal_cdf(b_high, est_cpi, sigma) - _normal_cdf(center, est_cpi, sigma)
+        p_4 = 1.0 - _normal_cdf(b_high, est_cpi, sigma)
+
+        buckets = [
+            {
+                "key": "cpi_low", "label": f"Di bawah {b_low:.1f}%", "range": f"< {b_low:.1f}% YoY",
+                "probability_pct": round(p_1 * 100.0, 1),
+                "regime": "Disinflasi Kuat (Di Bawah Tren)",
+                "xauusd_impact": "STRONG BULLISH XAUUSD", "dxy_impact": "STRONG BEARISH DXY",
+                "tone": "dovish_strong",
+            },
+            {
+                "key": "cpi_cool", "label": f"{b_low:.1f}% – {center:.1f}%", "range": f"{b_low:.1f}% – {center:.1f}% YoY",
+                "probability_pct": round(p_2 * 100.0, 1),
+                "regime": "Inflasi Melandai",
+                "xauusd_impact": "BULLISH XAUUSD", "dxy_impact": "BEARISH DXY",
+                "tone": "dovish",
+            },
+            {
+                "key": "cpi_sticky", "label": f"{center:.1f}% – {b_high:.1f}%", "range": f"{center:.1f}% – {b_high:.1f}% YoY",
+                "probability_pct": round(p_3 * 100.0, 1),
+                "regime": "Inflasi Sticky / Bertahan",
+                "xauusd_impact": "BEARISH XAUUSD", "dxy_impact": "BULLISH DXY",
+                "tone": "hawkish",
+            },
+            {
+                "key": "cpi_hot", "label": f"Di atas {b_high:.1f}%", "range": f"> {b_high:.1f}% YoY",
+                "probability_pct": round(p_4 * 100.0, 1),
+                "regime": "Inflasi Panas (Higher-for-Longer)",
+                "xauusd_impact": "STRONG BEARISH XAUUSD", "dxy_impact": "STRONG BULLISH DXY",
+                "tone": "hawkish_strong",
+            },
+        ]
+        most_likely = max(buckets, key=lambda b: b["probability_pct"])
+        summary_text = (
+            f"Estimasi model memakai {len(valid_items)}/14 data resmi valid ({waiting_count} menunggu rilis). "
+            f"Skor tekanan inflasi {cpi_composite:+.1f} + CPI terakhir ({base_cpi:.2f}% YoY) → kisaran {confidence_band} (titik tengah ~{est_cpi:.2f}%). "
+            f"Zona kecenderungan tertinggi: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
+        )
+    else:
+        summary_text = (
+            "⚠️ Data resmi tidak lengkap (baseline CPIAUCSL atau indikator inti FRED belum termuat). "
+            "Estimasi rentang CPI ditunda agar tidak menampilkan angka fallback."
+        )
 
     elapsed_ms = round((time.perf_counter() - started) * 1000)
     payload = {
@@ -2533,12 +2651,14 @@ async def get_cpi_predictor(
             "valid_released_count": len(valid_items),
             "waiting_release_count": waiting_count,
             "elapsed_ms": elapsed_ms,
-            "latest_official_cpi_yoy": round(base_cpi, 2),
+            "latest_official_cpi_yoy": round(base_cpi, 2) if base_cpi is not None else None,
+            "refresh_forced": effective_refresh,
         },
         "estimate": {
+            "data_incomplete": data_incomplete,
             "cpi_composite_score": cpi_composite,
             "point_estimate_pct": est_cpi,
-            "confidence_band": f"{est_low:.2f}% – {est_high:.2f}%",
+            "confidence_band": confidence_band,
             "most_likely_bucket": most_likely,
             "buckets": buckets,
             "counts": {
@@ -2547,12 +2667,7 @@ async def get_cpi_predictor(
                 "cool": cool_cnt,
                 "waiting": waiting_count,
             },
-            "summary": (
-                f"Menggunakan {len(valid_items)}/14 data resmi valid ({waiting_count} menunggu rilis). "
-                f"Skor tekanan inflasi {cpi_composite:+.1f} + CPI terakhir ({base_cpi:.2f}% YoY) memproyeksikan "
-                f"CPI berikutnya di rentang {est_low:.2f}% – {est_high:.2f}% (titik tengah ~{est_cpi:.2f}%). "
-                f"Zona paling mungkin: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
-            ),
+            "summary": summary_text,
         },
         "tiers": {
             "utama": {
@@ -2568,7 +2683,7 @@ async def get_cpi_predictor(
         },
     }
 
-    cache_header = "no-store, no-cache, must-revalidate" if refresh else "s-maxage=60, stale-while-revalidate=60"
+    cache_header = "no-store, no-cache, must-revalidate" if effective_refresh else "s-maxage=60, stale-while-revalidate=60"
     return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
 
 
@@ -2577,9 +2692,11 @@ async def get_cpi_predictor(
 async def get_fomc_gdp_predictor(
     response: Response,
     refresh: bool = Query(default=False),
+    token: Optional[str] = Query(default=None),
 ) -> JSONResponse:
     started = time.perf_counter()
     fred_api_key = os.getenv("FRED_API_KEY", "").strip()
+    effective_refresh = _can_force_refresh("fomc-gdp-predictor", refresh, token)
 
     core_ids = {"PCEPILFE", "DGS2", "DFII10", "UNRATE", "RSAFS", "INDPRO", "DGORDER", "UMCSENT"}
     core_cfgs = [c for c in FRED_SERIES_CONFIG if c["series_id"] in core_ids]
@@ -2591,10 +2708,10 @@ async def get_fomc_gdp_predictor(
 
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
         fred_tasks = [
-            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=refresh)
+            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=effective_refresh)
             for cfg in all_needed
         ]
-        cal_task = fetch_faireconomy_usd(client, refresh=refresh)
+        cal_task = fetch_faireconomy_usd(client, refresh=effective_refresh)
         results = await asyncio.gather(cal_task, *fred_tasks)
 
     cal_events = results[0].get("events", [])
@@ -2622,46 +2739,55 @@ async def get_fomc_gdp_predictor(
     f_sc = fomc_score if fomc_score is not None else 0.0
     g_sc = gdp_score if gdp_score is not None else 0.0
 
-    # FOMC Rate Decision 3-Outcome Probabilities (Cut vs Hold vs Hike)
-    # Using spread between DGS2 and DFF + macro score
+    # FOMC Heuristic Tendency Score (explicitly labeled as model score, not CME FedWatch odds)
     dff_val = fred_map.get("DFF", {}).get("actual")
     dgs2_val = fred_map.get("DGS2", {}).get("actual")
-    spread_2y_ff = (float(dgs2_val) - float(dff_val)) if (dff_val is not None and dgs2_val is not None) else 0.0
-    rate_signal = (f_sc * 0.6) + clamp(spread_2y_ff * 60.0, -40.0, 40.0)
+    fomc_incomplete = fomc_valid < 2
+    fomc_buckets: List[Dict[str, Any]] = []
+    fomc_top: Optional[Dict[str, Any]] = None
 
-    p_cut = _normal_cdf(-22.0, rate_signal, 35.0)
-    p_hike = 1.0 - _normal_cdf(38.0, rate_signal, 35.0)
-    p_hold = max(0.0, 1.0 - p_cut - p_hike)
+    if not fomc_incomplete:
+        spread_2y_ff = (float(dgs2_val) - float(dff_val)) if (dff_val is not None and dgs2_val is not None) else 0.0
+        rate_signal = (f_sc * 0.6) + clamp(spread_2y_ff * 60.0, -40.0, 40.0)
+        p_cut = _normal_cdf(-22.0, rate_signal, 35.0)
+        p_hike = 1.0 - _normal_cdf(38.0, rate_signal, 35.0)
+        p_hold = max(0.0, 1.0 - p_cut - p_hike)
+        fomc_buckets = [
+            {"key": "cut", "label": "Rate Cut (-25 bps)", "probability_pct": round(p_cut * 100.0, 1), "xauusd_impact": "STRONG BULLISH XAUUSD", "tone": "dovish_strong"},
+            {"key": "hold", "label": "Hold / Tahan Suku Bunga", "probability_pct": round(p_hold * 100.0, 1), "xauusd_impact": "NETRAL / FOKUS NADA POWELL", "tone": "neutral"},
+            {"key": "hike", "label": "Rate Hike (+25 bps)", "probability_pct": round(p_hike * 100.0, 1), "xauusd_impact": "STRONG BEARISH XAUUSD", "tone": "hawkish_strong"},
+        ]
+        fomc_top = max(fomc_buckets, key=lambda b: b["probability_pct"])
 
-    fomc_buckets = [
-        {"key": "cut", "label": "Rate Cut (-25 bps)", "probability_pct": round(p_cut * 100.0, 1), "xauusd_impact": "STRONG BULLISH XAUUSD", "tone": "dovish_strong"},
-        {"key": "hold", "label": "Hold / Tahan Suku Bunga", "probability_pct": round(p_hold * 100.0, 1), "xauusd_impact": "NETRAL / FOKUS NADA POWELL", "tone": "neutral"},
-        {"key": "hike", "label": "Rate Hike (+25 bps)", "probability_pct": round(p_hike * 100.0, 1), "xauusd_impact": "STRONG BEARISH XAUUSD", "tone": "hawkish_strong"},
-    ]
-    fomc_top = max(fomc_buckets, key=lambda b: b["probability_pct"])
-
-    # GDP Numeric Range Estimator (<1%, 1-2%, 2-3%, >3%)
+    # GDP Numeric Range Estimator — NO silent 2.1% fallback!
     gdp_actual = fred_map.get("GDPC1", {}).get("actual")
-    base_gdp = float(gdp_actual) if gdp_actual is not None else 2.1
-    est_gdp = round(base_gdp + (g_sc * 0.012), 2)
-    p_g1 = _normal_cdf(1.0, est_gdp, 0.75)
-    p_g2 = _normal_cdf(2.0, est_gdp, 0.75) - p_g1
-    p_g3 = _normal_cdf(3.0, est_gdp, 0.75) - _normal_cdf(2.0, est_gdp, 0.75)
-    p_g4 = 1.0 - _normal_cdf(3.0, est_gdp, 0.75)
+    gdp_incomplete = (gdp_actual is None) or (gdp_valid < 2)
+    gdp_buckets: List[Dict[str, Any]] = []
+    gdp_top: Optional[Dict[str, Any]] = None
+    est_gdp: Optional[float] = None
+    base_gdp: Optional[float] = float(gdp_actual) if gdp_actual is not None else None
 
-    gdp_buckets = [
-        {"key": "under_1", "label": "Di bawah 1.0%", "probability_pct": round(p_g1 * 100.0, 1), "xauusd_impact": "STRONG BULLISH XAUUSD", "tone": "dovish_strong"},
-        {"key": "1_2", "label": "1.0% – 2.0%", "probability_pct": round(p_g2 * 100.0, 1), "xauusd_impact": "BULLISH XAUUSD", "tone": "dovish"},
-        {"key": "2_3", "label": "2.0% – 3.0%", "probability_pct": round(p_g3 * 100.0, 1), "xauusd_impact": "NETRAL / PRO-USD RINGAN", "tone": "neutral"},
-        {"key": "over_3", "label": "Di atas 3.0%", "probability_pct": round(p_g4 * 100.0, 1), "xauusd_impact": "BEARISH XAUUSD", "tone": "hawkish"},
-    ]
-    gdp_top = max(gdp_buckets, key=lambda b: b["probability_pct"])
+    if not gdp_incomplete and base_gdp is not None:
+        est_gdp = round(base_gdp + (g_sc * 0.012), 2)
+        p_g1 = _normal_cdf(1.0, est_gdp, 0.75)
+        p_g2 = _normal_cdf(2.0, est_gdp, 0.75) - p_g1
+        p_g3 = _normal_cdf(3.0, est_gdp, 0.75) - _normal_cdf(2.0, est_gdp, 0.75)
+        p_g4 = 1.0 - _normal_cdf(3.0, est_gdp, 0.75)
+        gdp_buckets = [
+            {"key": "under_1", "label": "Di bawah 1.0%", "probability_pct": round(p_g1 * 100.0, 1), "xauusd_impact": "STRONG BULLISH XAUUSD", "tone": "dovish_strong"},
+            {"key": "1_2", "label": "1.0% – 2.0%", "probability_pct": round(p_g2 * 100.0, 1), "xauusd_impact": "BULLISH XAUUSD", "tone": "dovish"},
+            {"key": "2_3", "label": "2.0% – 3.0%", "probability_pct": round(p_g3 * 100.0, 1), "xauusd_impact": "NETRAL / PRO-USD RINGAN", "tone": "neutral"},
+            {"key": "over_3", "label": "Di atas 3.0%", "probability_pct": round(p_g4 * 100.0, 1), "xauusd_impact": "BEARISH XAUUSD", "tone": "hawkish"},
+        ]
+        gdp_top = max(gdp_buckets, key=lambda b: b["probability_pct"])
 
     elapsed_ms = round((time.perf_counter() - started) * 1000)
     payload = {
-        "meta": {"elapsed_ms": elapsed_ms, "fomc_valid": fomc_valid, "gdp_valid": gdp_valid},
+        "meta": {"elapsed_ms": elapsed_ms, "fomc_valid": fomc_valid, "gdp_valid": gdp_valid, "refresh_forced": effective_refresh},
         "fomc": {
+            "data_incomplete": fomc_incomplete,
             "score": f_sc,
+            "model_note": "Skor kecenderungan model berbasis FRED & spread US2Y-DFF (bukan implied odds CME FedWatch).",
             "fed_funds_rate": f"{dff_val:.2f}%" if dff_val is not None else "N/A",
             "us2y_yield": f"{dgs2_val:.2f}%" if dgs2_val is not None else "N/A",
             "most_likely": fomc_top,
@@ -2669,16 +2795,17 @@ async def get_fomc_gdp_predictor(
             "items": fomc_items,
         },
         "gdp": {
+            "data_incomplete": gdp_incomplete,
             "score": g_sc,
             "point_estimate_pct": est_gdp,
-            "latest_official_gdp_pct": round(base_gdp, 2),
+            "latest_official_gdp_pct": round(base_gdp, 2) if base_gdp is not None else None,
             "most_likely": gdp_top,
             "buckets": gdp_buckets,
             "items": gdp_items,
         },
     }
 
-    cache_header = "no-store, no-cache, must-revalidate" if refresh else "s-maxage=60, stale-while-revalidate=60"
+    cache_header = "no-store, no-cache, must-revalidate" if effective_refresh else "s-maxage=60, stale-while-revalidate=60"
     return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
 
 
@@ -2689,16 +2816,17 @@ async def vercel_rewrite_dispatch(
     response: Response,
     route: str = Query(default="macro-data"),
     refresh: bool = Query(default=False),
+    token: Optional[str] = Query(default=None),
 ) -> Any:
     if route == "health":
         return await health_check()
     if route == "nfp-predictor":
-        return await get_nfp_predictor(response=response, refresh=refresh)
+        return await get_nfp_predictor(response=response, refresh=refresh, token=token)
     if route == "cpi-predictor":
-        return await get_cpi_predictor(response=response, refresh=refresh)
+        return await get_cpi_predictor(response=response, refresh=refresh, token=token)
     if route == "fomc-gdp-predictor":
-        return await get_fomc_gdp_predictor(response=response, refresh=refresh)
-    return await get_macro_data(response=response, refresh=refresh)
+        return await get_fomc_gdp_predictor(response=response, refresh=refresh, token=token)
+    return await get_macro_data(response=response, refresh=refresh, token=token)
 
 
 # Local development fallback: serve public/index.html at root when running via uvicorn
@@ -2707,4 +2835,4 @@ async def serve_local_frontend() -> Any:
     index_path = BASE_DIR / "public" / "index.html"
     if index_path.exists():
         return FileResponse(index_path)
-    return {"message": "MacroPulse API v4.0 is running. Visit /api/macro-data"}
+    return {"message": f"MacroPulse API v{APP_VERSION} is running. Visit /api/macro-data"}
