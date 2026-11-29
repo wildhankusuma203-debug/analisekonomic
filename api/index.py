@@ -1,4 +1,5 @@
 import asyncio
+import math
 import os
 import re
 import time
@@ -19,7 +20,9 @@ load_dotenv(BASE_DIR / ".env")
 WIB_TZ = timezone(timedelta(hours=7))
 
 FAIRECONOMY_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+FAIRECONOMY_XML_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
 FRED_BASE_URL = "https://api.stlouisfed.org/fred/series/observations"
+YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 
 HARI_ID = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"]
 BULAN_ID = [
@@ -27,7 +30,7 @@ BULAN_ID = [
     "Jul", "Agu", "Sep", "Okt", "Nov", "Des",
 ]
 
-# 16 Official FRED Leading Indicator Series grouped into 3 Macro Clusters
+# 20 Official FRED Leading Indicator Series grouped into 4 Macro Clusters
 FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
     # 1. Klaster Tenaga Kerja (Prediktor NFP)
     {
@@ -42,7 +45,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 15000.0,
         "display_format": "K_div1000",
         "frequency": "Mingguan",
+        "target_line": None,
         "description": "Klaim tunjangan pengangguran awal (Inversi: turun = NFP cenderung kuat).",
+        "education": "Mengukur jumlah warga AS yang baru mengajukan tunjangan pengangguran tiap minggu. Bersifat INVERSI: angka turun berarti PHK rendah & pasar kerja ketat (Hawkish USD / Bearish XAUUSD).",
     },
     {
         "series_id": "CCSA",
@@ -56,7 +61,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 50000.0,
         "display_format": "K_div1000",
         "frequency": "Mingguan",
+        "target_line": None,
         "description": "Klaim pengangguran lanjutan (Inversi: turun = penyerapan kerja membaik).",
+        "education": "Menunjukkan seberapa sulit penganggur mendapatkan pekerjaan baru. Jika terus naik, pasar tenaga kerja mulai mendingin dan mendorong ekspektasi Fed Dovish (Bullish XAUUSD).",
     },
     {
         "series_id": "JTSJOL",
@@ -70,7 +77,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 300.0,
         "display_format": "M_div1000",
         "frequency": "Bulanan",
+        "target_line": None,
         "description": "Jumlah lowongan kerja terbuka AS (dalam juta).",
+        "education": "Indikator favorit The Fed untuk melihat permintaan tenaga kerja. Lowongan tinggi memicu persaingan upah dan inflasi jasa (Hawkish USD).",
     },
     {
         "series_id": "CES0500000003",
@@ -84,7 +93,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 0.25,
         "display_format": "pct",
         "frequency": "Bulanan",
+        "target_line": 3.5,
         "description": "Pertumbuhan upah rata-rata per jam tahunan (pendorong inflasi jasa).",
+        "education": "Kenaikan upah di atas ~3.5% YoY membuat inflasi sektor jasa sulit turun, memaksa The Fed menahan suku bunga tinggi lebih lama.",
     },
     {
         "series_id": "PAYEMS",
@@ -98,7 +109,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 60.0,
         "display_format": "K_raw",
         "frequency": "Bulanan",
+        "target_line": 150.0,
         "description": "Perubahan bulanan lapangan kerja non-pertanian (dalam ribuan).",
+        "education": "Rilis tenaga kerja paling berdampak bagi USD & XAUUSD. Penambahan kerja kuat mendukung DXY dan menekan harga emas.",
     },
     {
         "series_id": "UNRATE",
@@ -112,7 +125,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 0.20,
         "display_format": "pct",
         "frequency": "Bulanan",
+        "target_line": 4.2,
         "description": "Tingkat pengangguran AS (Inversi: turun = Fed cenderung Hawkish).",
+        "education": "Bersifat INVERSI: lonjakan tingkat pengangguran menjadi sinyal utama perlambatan ekonomi yang memicu spekulasi pemangkasan suku bunga (Bullish XAUUSD).",
     },
     # 2. Klaster Inflasi (Prediktor CPI/PCE)
     {
@@ -127,7 +142,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 0.40,
         "display_format": "pct",
         "frequency": "Bulanan",
+        "target_line": 2.0,
         "description": "Inflasi tingkat produsen/grosir — indikator awal langsung menuju CPI & PCE.",
+        "education": "Kenaikan biaya di tingkat produsen (PPI) biasanya diteruskan ke konsumen dalam 1-2 bulan berikutnya, menjadi prediktor awal CPI & Core PCE.",
     },
     {
         "series_id": "CPIAUCSL",
@@ -141,7 +158,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 0.25,
         "display_format": "pct",
         "frequency": "Bulanan",
-        "description": "Indeks harga konsumen keseluruhan tahunan.",
+        "target_line": 2.0,
+        "description": "Indeks harga konsumen keseluruhan tahunan (termasuk energi & pangan).",
+        "education": "Mengukur biaya hidup total konsumen AS. CPI di atas target 2% menjaga bias Hawkish The Fed dan mendorong yield obligasi naik.",
     },
     {
         "series_id": "CPILFESL",
@@ -155,7 +174,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 0.20,
         "display_format": "pct",
         "frequency": "Bulanan",
+        "target_line": 2.0,
         "description": "Inflasi konsumen inti (tanpa pangan & energi) — fokus utama pasar.",
+        "education": "Menghilangkan volatilitas pangan & energi agar tren inflasi struktural terlihat jelas. Kejutan Core CPI adalah salah satu pemicu volatilitas terbesar XAUUSD.",
     },
     {
         "series_id": "PCEPILFE",
@@ -169,7 +190,9 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 0.20,
         "display_format": "pct",
         "frequency": "Bulanan",
+        "target_line": 2.0,
         "description": "Indikator inflasi resmi acuan FOMC / The Fed (Target 2.0%).",
+        "education": "Tolok ukur inflasi resmi The Fed dalam menentukan suku bunga FOMC. Penurunan konsisten menuju 2.0% adalah katalis Bullish kuat untuk emas.",
     },
     {
         "series_id": "T5YIE",
@@ -183,64 +206,42 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "scale": 0.10,
         "display_format": "pct",
         "frequency": "Harian",
+        "target_line": 2.0,
         "description": "Ekspektasi inflasi 5 tahun ke depan dari pasar obligasi TIPS (real-time).",
+        "education": "Selisih yield US 5Y Nominal dikurangi 5Y TIPS. Mencerminkan ekspektasi inflasi pasar obligasi secara harian sebelum data resmi CPI/PCE dirilis.",
     },
     # 3. Klaster Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)
     {
-        "series_id": "RSAFS",
-        "name": "Retail Sales (MoM)",
-        "short_name": "Retail Sales",
-        "cluster": "growth",
-        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
-        "units": "pch",
-        "direction": 1,
-        "weight": 25,
-        "scale": 0.50,
-        "display_format": "pct_signed",
-        "frequency": "Bulanan",
-        "description": "Penjualan ritel AS (~68% komponen GDP berasal dari belanja konsumen).",
-    },
-    {
-        "series_id": "DGORDER",
-        "name": "Durable Goods Orders (MoM)",
-        "short_name": "Durable Goods",
-        "cluster": "growth",
-        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
-        "units": "pch",
-        "direction": 1,
-        "weight": 15,
-        "scale": 1.50,
-        "display_format": "pct_signed",
-        "frequency": "Bulanan",
-        "description": "Pesanan barang tahan lama — indikator belanja modal (Capex) korporasi.",
-    },
-    {
-        "series_id": "INDPRO",
-        "name": "Industrial Production (MoM)",
-        "short_name": "Industrial Prod",
-        "cluster": "growth",
-        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
-        "units": "pch",
-        "direction": 1,
-        "weight": 15,
-        "scale": 0.50,
-        "display_format": "pct_signed",
-        "frequency": "Bulanan",
-        "description": "Output riil sektor manufaktur, pertambangan, dan utilitas AS.",
-    },
-    {
-        "series_id": "UMCSENT",
-        "name": "UoM Consumer Sentiment",
-        "short_name": "Consumer Sent.",
+        "series_id": "DFII10",
+        "name": "US 10Y Real Yield (TIPS)",
+        "short_name": "US10Y Real Yield",
         "cluster": "growth",
         "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
         "units": "lin",
         "direction": 1,
-        "weight": 15,
-        "scale": 3.00,
-        "display_format": "pts",
-        "frequency": "Bulanan",
-        "description": "Indeks sentimen & ekspektasi konsumen University of Michigan.",
+        "weight": 25,
+        "scale": 0.12,
+        "display_format": "pct",
+        "frequency": "Harian",
+        "target_line": 1.5,
+        "description": "Imbal hasil riil obligasi AS 10 tahun (TIPS) — penggerak terkuat XAUUSD.",
+        "education": "Karena emas tidak memberikan bunga/kupon, kenaikan Real Yield meningkatkan opportunity cost memegang emas (korelasi negatif sangat kuat dengan XAUUSD).",
+    },
+    {
+        "series_id": "DGS2",
+        "name": "US 2-Year Treasury Yield",
+        "short_name": "US2Y Yield",
+        "cluster": "growth",
+        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
+        "units": "lin",
+        "direction": 1,
+        "weight": 18,
+        "scale": 0.15,
+        "display_format": "pct",
+        "frequency": "Harian",
+        "target_line": None,
+        "description": "Imbal hasil obligasi AS 2 tahun — cerminan langsung ekspektasi suku bunga FOMC.",
+        "education": "Obligasi 2 tahun paling sensitif terhadap arah suku bunga The Fed dalam 12-24 bulan ke depan. Lonjakan US2Y menandakan pasar mem-price-in sikap Hawkish.",
     },
     {
         "series_id": "DGS10",
@@ -250,23 +251,123 @@ FRED_SERIES_CONFIG: List[Dict[str, Any]] = [
         "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
         "units": "lin",
         "direction": 1,
-        "weight": 30,
+        "weight": 15,
         "scale": 0.15,
         "display_format": "pct",
         "frequency": "Harian",
-        "description": "Imbal hasil obligasi AS 10 tahun — korelasi terbalik terkuat terhadap XAUUSD.",
+        "target_line": None,
+        "description": "Imbal hasil obligasi AS 10 tahun nominal — acuan suku bunga global.",
+        "education": "Benchmark imbal hasil global. Kenaikan US10Y yang didorong pertumbuhan/Fed Hawkish biasanya mengangkat DXY dan menekan XAUUSD.",
+    },
+    {
+        "series_id": "RSAFS",
+        "name": "Retail Sales (MoM)",
+        "short_name": "Retail Sales",
+        "cluster": "growth",
+        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
+        "units": "pch",
+        "direction": 1,
+        "weight": 15,
+        "scale": 0.50,
+        "display_format": "pct_signed",
+        "frequency": "Bulanan",
+        "target_line": 0.0,
+        "description": "Penjualan ritel AS (~68% komponen GDP berasal dari belanja konsumen).",
+        "education": "Belanja konsumen adalah mesin utama ekonomi AS. Penjualan ritel yang kuat menjaga GDP tetap panas dan menunda pemangkasan suku bunga.",
+    },
+    {
+        "series_id": "DGORDER",
+        "name": "Durable Goods Orders (MoM)",
+        "short_name": "Durable Goods",
+        "cluster": "growth",
+        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
+        "units": "pch",
+        "direction": 1,
+        "weight": 9,
+        "scale": 1.50,
+        "display_format": "pct_signed",
+        "frequency": "Bulanan",
+        "target_line": 0.0,
+        "description": "Pesanan barang tahan lama — indikator belanja modal (Capex) korporasi.",
+        "education": "Mencerminkan kepercayaan bisnis terhadap prospek ekonomi. Kontraksi berkelanjutan menandakan perlambatan sektor industri AS.",
+    },
+    {
+        "series_id": "INDPRO",
+        "name": "Industrial Production (MoM)",
+        "short_name": "Industrial Prod",
+        "cluster": "growth",
+        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
+        "units": "pch",
+        "direction": 1,
+        "weight": 9,
+        "scale": 0.50,
+        "display_format": "pct_signed",
+        "frequency": "Bulanan",
+        "target_line": 0.0,
+        "description": "Output riil sektor manufaktur, pertambangan, dan utilitas AS.",
+        "education": "Mengukur kesehatan produksi riil AS. Ekspansi output mendukung ketahanan GDP dan penguatan US Dollar.",
+    },
+    {
+        "series_id": "UMCSENT",
+        "name": "UoM Consumer Sentiment",
+        "short_name": "Consumer Sent.",
+        "cluster": "growth",
+        "cluster_label": "Pertumbuhan, Konsumsi & Yield (Prediktor GDP/FOMC)",
+        "units": "lin",
+        "direction": 1,
+        "weight": 9,
+        "scale": 3.00,
+        "display_format": "pts",
+        "frequency": "Bulanan",
+        "target_line": None,
+        "description": "Indeks sentimen & ekspektasi konsumen University of Michigan.",
+        "education": "Survei kepercayaan rumah tangga AS terhadap kondisi keuangan & prospek ekonomi. Penurunan tajam sering mendahului pelemahan belanja ritel.",
+    },
+    # 4. Klaster Risk Regime & Safe-Haven (Detektor Stres Pasar)
+    {
+        "series_id": "VIXCLS",
+        "name": "CBOE Volatility Index (VIX)",
+        "short_name": "VIX Fear Index",
+        "cluster": "regime",
+        "cluster_label": "Risk Regime & Safe-Haven (Stres Pasar)",
+        "units": "lin",
+        "direction": -1,  # Inversi: VIX naik = Risk-Off / Safe-Haven Bid (Bullish Gold)
+        "weight": 55,
+        "scale": 4.0,
+        "display_format": "pts",
+        "frequency": "Harian",
+        "target_line": 20.0,
+        "description": "Indeks ketakutan pasar saham AS (Inversi: VIX > 20 memicu arus Safe-Haven ke Emas).",
+        "education": "Saat VIX melonjak (>20-25), investor global cenderung keluar dari aset berisiko dan memburu emas sebagai aset lindung nilai (Safe-Haven Bid), bahkan saat USD sedang kuat.",
+    },
+    {
+        "series_id": "BAMLH0A0HYM2",
+        "name": "US High-Yield Credit Spread",
+        "short_name": "HY Credit Spread",
+        "cluster": "regime",
+        "cluster_label": "Risk Regime & Safe-Haven (Stres Pasar)",
+        "units": "lin",
+        "direction": -1,  # Inversi: Spread melebar = stres kredit (Dovish Fed / Bullish Gold)
+        "weight": 45,
+        "scale": 0.45,
+        "display_format": "pct",
+        "frequency": "Harian",
+        "target_line": 4.0,
+        "description": "Selisih yield obligasi korporasi High-Yield vs Treasury (Inversi: melebar = stres pasar).",
+        "education": "Melebarnya credit spread menandakan pengetatan likuiditas & risiko kredit meningkat. Kondisi ini menekan The Fed untuk melonggar dan mendukung XAUUSD.",
     },
 ]
 
 CLUSTER_WEIGHTS = {
-    "labor": 0.35,
-    "inflation": 0.40,
+    "labor": 0.30,
+    "inflation": 0.35,
     "growth": 0.25,
+    "regime": 0.10,
 }
 
 app = FastAPI(
-    title="MacroPulse API — Full-Spectrum USD & XAUUSD Auto-Analyzer",
-    version="2.0.0",
+    title="MacroPulse API v3.0 — Full-Spectrum USD & XAUUSD Auto-Analyzer",
+    version="3.0.0",
 )
 
 app.add_middleware(
@@ -336,14 +437,12 @@ def classify_usd_event(title: str) -> Tuple[str, str, int]:
     """
     t = title.lower()
 
-    # Determine inverse direction for indicators where higher number = weaker USD
     inverse_keywords = [
         "unemployment", "jobless", "claims", "challenger job cuts",
         "layoff", "crude oil inventories", "natural gas storage",
     ]
     direction = -1 if any(k in t for k in inverse_keywords) else 1
 
-    # 1. [LABOR -> NFP]
     labor_kw = [
         "non-farm", "nonfarm", "nfp", "adp", "jolts", "unemployment",
         "jobless", "claims", "employment", "payroll", "hourly earnings",
@@ -352,7 +451,6 @@ def classify_usd_event(title: str) -> Tuple[str, str, int]:
     if any(k in t for k in labor_kw):
         return ("[LABOR -> NFP]", "labor", direction)
 
-    # 2. [INFLATION -> CPI/PCE]
     inflation_kw = [
         "cpi", "ppi", "pce", "inflation", "price index", "prices",
         "import price", "export price", "crude oil", "natural gas",
@@ -361,7 +459,6 @@ def classify_usd_event(title: str) -> Tuple[str, str, int]:
     if any(k in t for k in inflation_kw):
         return ("[INFLATION -> CPI/PCE]", "inflation", direction)
 
-    # 3. [FED/TREASURY -> FOMC]
     fed_kw = [
         "fomc", "fed ", "federal reserve", "powell", "beige book",
         "treasury", "bond auction", "note auction", "bill auction",
@@ -371,7 +468,6 @@ def classify_usd_event(title: str) -> Tuple[str, str, int]:
     if any(k in t for k in fed_kw) or t.startswith("fed"):
         return ("[FED/TREASURY -> FOMC]", "fed", direction)
 
-    # 4. [HOUSING/CONSUMER -> FOMC]
     housing_consumer_kw = [
         "home", "housing", "hpi", "building permits", "mortgage",
         "consumer", "sentiment", "confidence", "personal income",
@@ -380,17 +476,6 @@ def classify_usd_event(title: str) -> Tuple[str, str, int]:
     ]
     if any(k in t for k in housing_consumer_kw):
         return ("[HOUSING/CONSUMER -> FOMC]", "housing_consumer", direction)
-
-    # 5. [GROWTH/PMI -> GDP/FOMC]
-    growth_kw = [
-        "gdp", "pmi", "ism", "manufacturing", "services", "durable",
-        "industrial", "factory", "trade balance", "wholesale",
-        "inventories", "empire state", "philly", "richmond", "dallas",
-        "kansas", "chicago", "nfib", "capacity utilization", "leading index",
-        "business", "productivity", "current account",
-    ]
-    if any(k in t for k in growth_kw):
-        return ("[GROWTH/PMI -> GDP/FOMC]", "growth", direction)
 
     return ("[GROWTH/PMI -> GDP/FOMC]", "growth", direction)
 
@@ -466,8 +551,9 @@ def signal_from_score(score: float) -> Dict[str, str]:
 
 _FRED_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _CALENDAR_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
+_MARKET_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
 CACHE_TTL_SECONDS = 300.0
-FAIRECONOMY_XML_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
+MARKET_CACHE_TTL_SECONDS = 60.0
 
 
 async def fetch_fred_series(
@@ -488,7 +574,7 @@ async def fetch_fred_series(
         "api_key": api_key,
         "file_type": "json",
         "sort_order": "desc",
-        "limit": 12,
+        "limit": 18,
         "units": cfg["units"],
     }
     last_exc: Optional[Exception] = None
@@ -513,9 +599,44 @@ async def fetch_fred_series(
             prev_val = float(prev["value"])
             delta_val = actual_val - prev_val
 
-            raw_score = (delta_val / cfg["scale"]) * cfg["direction"] * 100.0
-            score = round(clamp(raw_score, -100.0, 100.0), 1)
+            # 1-period delta score (70% weight)
+            mom_raw = (delta_val / cfg["scale"]) * cfg["direction"] * 100.0
+            mom_score = clamp(mom_raw, -100.0, 100.0)
+
+            # 3-period moving average trend score (30% weight, anti-noise)
+            vals_desc = [float(o["value"]) for o in observations]
+            ma3_slice = vals_desc[1:4] if len(vals_desc) >= 4 else vals_desc[1:]
+            ma3_val = sum(ma3_slice) / len(ma3_slice) if ma3_slice else prev_val
+            trend_delta = actual_val - ma3_val
+            trend_raw = (trend_delta / (cfg["scale"] * 1.25)) * cfg["direction"] * 100.0
+            trend_score = clamp(trend_raw, -100.0, 100.0)
+
+            # Hybrid anti-noise score
+            score = round(clamp((mom_score * 0.70) + (trend_score * 0.30), -100.0, 100.0), 1)
             sig = signal_from_score(score)
+
+            # 3-period trend direction label
+            if abs(trend_delta) <= cfg["scale"] * 0.12:
+                trend_3p = "Datar"
+            elif trend_delta > 0:
+                trend_3p = "Naik 3P"
+            else:
+                trend_3p = "Turun 3P"
+
+            # Historical Z-score (over available window up to 18 obs)
+            z_score: Optional[float] = None
+            if len(vals_desc) >= 6:
+                mean_v = sum(vals_desc) / len(vals_desc)
+                variance = sum((v - mean_v) ** 2 for v in vals_desc) / len(vals_desc)
+                std_v = math.sqrt(variance)
+                if std_v > 1e-9:
+                    z_score = round((actual_val - mean_v) / std_v, 2)
+
+            # Chronological history for sparklines & chart modal
+            history = [
+                {"date": obs["date"], "value": round(float(obs["value"]), 4)}
+                for obs in reversed(observations)
+            ]
 
             result = {
                 "series_id": series_id,
@@ -527,12 +648,18 @@ async def fetch_fred_series(
                 "direction": cfg["direction"],
                 "is_inverse": cfg["direction"] == -1,
                 "weight": cfg["weight"],
+                "display_format": cfg["display_format"],
+                "target_line": cfg.get("target_line"),
                 "description": cfg["description"],
+                "education": cfg.get("education", cfg["description"]),
                 "date": latest["date"],
                 "previous_date": prev["date"],
                 "actual": round(actual_val, 4),
                 "previous": round(prev_val, 4),
                 "delta": round(delta_val, 4),
+                "ma3": round(ma3_val, 4),
+                "trend_3p": trend_3p,
+                "z_score": z_score,
                 "actual_fmt": format_fred_value(actual_val, cfg["display_format"]),
                 "previous_fmt": format_fred_value(prev_val, cfg["display_format"]),
                 "delta_fmt": format_fred_value(delta_val, cfg["display_format"], signed=True),
@@ -540,6 +667,7 @@ async def fetch_fred_series(
                 "usd_signal": sig["usd_signal"],
                 "gold_signal": sig["gold_signal"],
                 "tone": sig["tone"],
+                "history": history,
                 "status": "ok",
                 "error": None,
             }
@@ -548,9 +676,8 @@ async def fetch_fred_series(
         except Exception as exc:
             last_exc = exc
             if attempt == 0:
-                await asyncio.sleep(0.35)
+                await asyncio.sleep(0.30)
 
-    # Fallback to stale cache if available
     if cached:
         return cached[1]
 
@@ -564,12 +691,18 @@ async def fetch_fred_series(
         "direction": cfg["direction"],
         "is_inverse": cfg["direction"] == -1,
         "weight": cfg["weight"],
+        "display_format": cfg["display_format"],
+        "target_line": cfg.get("target_line"),
         "description": cfg["description"],
+        "education": cfg.get("education", cfg["description"]),
         "date": "-",
         "previous_date": "-",
         "actual": None,
         "previous": None,
         "delta": None,
+        "ma3": None,
+        "trend_3p": "-",
+        "z_score": None,
         "actual_fmt": "ERR",
         "previous_fmt": "-",
         "delta_fmt": "-",
@@ -577,9 +710,92 @@ async def fetch_fred_series(
         "usd_signal": "NO DATA",
         "gold_signal": "NO DATA",
         "tone": "neutral",
+        "history": [],
         "status": "error",
         "error": str(last_exc) if last_exc else "Unknown error",
     }
+
+
+async def _fetch_single_yahoo_quote(
+    client: httpx.AsyncClient,
+    symbol: str,
+    label: str,
+    decimals: int = 2,
+    suffix: str = "",
+) -> Dict[str, Any]:
+    try:
+        url = YAHOO_CHART_URL.format(symbol=symbol)
+        resp = await client.get(
+            url,
+            params={"interval": "1d", "range": "5d"},
+            headers={"User-Agent": "Mozilla/5.0 (compatible; MacroPulse/3.0)"},
+            timeout=4.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        result = (data.get("chart", {}).get("result") or [None])[0]
+        if not result:
+            raise ValueError("Empty Yahoo chart response")
+        meta = result.get("meta", {})
+        price = meta.get("regularMarketPrice")
+        prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+
+        if price is None:
+            closes = [c for c in (result.get("indicators", {}).get("quote", [{}])[0].get("close") or []) if c is not None]
+            if not closes:
+                raise ValueError("No close prices")
+            price = closes[-1]
+            prev_close = closes[-2] if len(closes) >= 2 else price
+
+        price = float(price)
+        prev_close = float(prev_close) if prev_close else price
+        change = price - prev_close
+        change_pct = (change / prev_close * 100.0) if prev_close else 0.0
+
+        return {
+            "symbol": symbol,
+            "label": label,
+            "price": round(price, decimals),
+            "price_fmt": f"{price:,.{decimals}f}{suffix}",
+            "change": round(change, decimals),
+            "change_pct": round(change_pct, 2),
+            "change_pct_fmt": f"{'+' if change_pct > 0 else ''}{change_pct:.2f}%",
+            "status": "ok",
+        }
+    except Exception as exc:
+        return {
+            "symbol": symbol,
+            "label": label,
+            "price": None,
+            "price_fmt": "N/A",
+            "change": 0.0,
+            "change_pct": 0.0,
+            "change_pct_fmt": "-",
+            "status": "error",
+            "error": str(exc),
+        }
+
+
+async def fetch_market_quotes(
+    client: httpx.AsyncClient,
+    refresh: bool = False,
+) -> Dict[str, Any]:
+    global _MARKET_CACHE
+    now_ts = time.time()
+    if not refresh and _MARKET_CACHE and (now_ts - _MARKET_CACHE[0]) < MARKET_CACHE_TTL_SECONDS:
+        return _MARKET_CACHE[1]
+
+    xau, dxy, us10y = await asyncio.gather(
+        _fetch_single_yahoo_quote(client, "GC=F", "XAUUSD (Gold)", decimals=2),
+        _fetch_single_yahoo_quote(client, "DX-Y.NYB", "DXY (US Dollar)", decimals=2),
+        _fetch_single_yahoo_quote(client, "^TNX", "US10Y Live", decimals=2, suffix="%"),
+    )
+    payload = {"xauusd": xau, "dxy": dxy, "us10y": us10y}
+    if any(q["status"] == "ok" for q in (xau, dxy, us10y)):
+        _MARKET_CACHE = (now_ts, payload)
+    elif _MARKET_CACHE:
+        return _MARKET_CACHE[1]
+    return payload
 
 
 def _parse_xml_calendar(xml_text: str) -> List[Dict[str, Any]]:
@@ -592,7 +808,6 @@ def _parse_xml_calendar(xml_text: str) -> List[Dict[str, Any]]:
         iso_date = ""
         if date_str:
             try:
-                # FairEconomy XML uses MM-DD-YYYY and 12h time in GMT/UTC (e.g. 1:30pm)
                 t_clean = time_str.lower() if time_str else "12:00am"
                 dt_naive = datetime.strptime(f"{date_str} {t_clean}", "%m-%d-%Y %I:%M%p")
                 iso_date = dt_naive.replace(tzinfo=timezone.utc).isoformat()
@@ -624,7 +839,7 @@ async def fetch_faireconomy_usd(
         return _CALENDAR_CACHE[1]
 
     try:
-        headers = {"User-Agent": "MacroPulse/2.0 (FastAPI Serverless)"}
+        headers = {"User-Agent": "MacroPulse/3.0 (FastAPI Serverless)"}
         raw_events: Optional[List[Dict[str, Any]]] = None
         last_err: Optional[Exception] = None
 
@@ -634,7 +849,6 @@ async def fetch_faireconomy_usd(
             raw_events = resp.json()
         except Exception as json_exc:
             last_err = json_exc
-            # Fallback to FairEconomy XML feed if JSON hits rate limit (429)
             try:
                 resp_xml = await client.get(FAIRECONOMY_XML_URL, headers=headers)
                 resp_xml.raise_for_status()
@@ -681,7 +895,6 @@ async def fetch_faireconomy_usd(
             forecast_num = parse_calendar_number(forecast_str)
             previous_num = parse_calendar_number(previous_str)
 
-            # Calculate delta & directional USD / XAUUSD impact
             delta_str = "-"
             usd_effect = "Menunggu Data / Pidato"
             gold_effect = "Netral"
@@ -725,7 +938,6 @@ async def fetch_faireconomy_usd(
                 effective_diff = diff * direction
                 if abs(diff) > 1e-9:
                     delta_str = _fmt_delta(diff, forecast_str or previous_str)
-
                     if effective_diff > 0:
                         usd_effect = "Konsensus Pro-USD"
                         gold_effect = "Bias Tekan XAUUSD"
@@ -752,6 +964,7 @@ async def fetch_faireconomy_usd(
                 "wib_full": dt_info["wib_full"],
                 "wib_date": dt_info["wib_date"],
                 "wib_time": dt_info["wib_time"],
+                "wib_iso": dt_info["wib_iso"],
                 "timestamp": dt_info["timestamp"],
                 "status": dt_info["status"],
                 "actual": actual_str if actual_str else "-",
@@ -766,7 +979,20 @@ async def fetch_faireconomy_usd(
 
         usd_events.sort(key=lambda x: x["timestamp"])
 
-        # Live calendar surprise adjustment (capped at +-10 pts)
+        # Find next upcoming High-Impact USD event for live countdown
+        now_epoch = time.time()
+        upcoming_high = [
+            e for e in usd_events
+            if e["impact"] == "High" and e["timestamp"] > now_epoch
+        ]
+        next_high_impact = upcoming_high[0] if upcoming_high else None
+        if next_high_impact is None:
+            upcoming_med = [
+                e for e in usd_events
+                if e["impact"] == "Medium" and e["timestamp"] > now_epoch
+            ]
+            next_high_impact = upcoming_med[0] if upcoming_med else None
+
         calendar_adjustment = 0.0
         if actual_surprises:
             avg_surp = sum(actual_surprises) / len(actual_surprises)
@@ -779,6 +1005,7 @@ async def fetch_faireconomy_usd(
             "impact_counts": impact_counts,
             "cluster_counts": cluster_counts,
             "calendar_adjustment": calendar_adjustment,
+            "next_high_impact": next_high_impact,
             "events": usd_events,
         }
         _CALENDAR_CACHE = (time.time(), cal_payload)
@@ -791,6 +1018,7 @@ async def fetch_faireconomy_usd(
             "impact_counts": {"High": 0, "Medium": 0, "Low": 0, "Holiday": 0},
             "cluster_counts": {},
             "calendar_adjustment": 0.0,
+            "next_high_impact": None,
             "events": [],
         }
 
@@ -804,10 +1032,20 @@ def compute_cluster_summary(
     valid = [i for i in indicators if i["status"] == "ok"]
     if not valid:
         score = 0.0
+        total_w = 1.0
     else:
         total_w = sum(i["weight"] for i in valid)
         weighted_sum = sum(i["score"] * i["weight"] for i in valid)
         score = round(clamp(weighted_sum / total_w, -100.0, 100.0), 1)
+
+    # Annotate each indicator with its exact contribution to the composite score
+    cluster_w = CLUSTER_WEIGHTS[cluster_key]
+    for ind in indicators:
+        if ind["status"] == "ok" and total_w > 0:
+            contrib = ind["score"] * (ind["weight"] / total_w) * cluster_w
+            ind["contribution_pts"] = round(contrib, 2)
+        else:
+            ind["contribution_pts"] = 0.0
 
     hawkish_count = sum(1 for i in valid if i["score"] >= 12)
     dovish_count = sum(1 for i in valid if i["score"] <= -12)
@@ -818,7 +1056,7 @@ def compute_cluster_summary(
         "key": cluster_key,
         "title": title,
         "target_news": target_news,
-        "weight_pct": int(CLUSTER_WEIGHTS[cluster_key] * 100),
+        "weight_pct": int(cluster_w * 100),
         "score": score,
         "usd_signal": sig["usd_signal"],
         "gold_signal": sig["gold_signal"],
@@ -832,6 +1070,101 @@ def compute_cluster_summary(
     }
 
 
+def detect_market_regime(regime_indicators: List[Dict[str, Any]]) -> Dict[str, Any]:
+    by_id = {i["series_id"]: i for i in regime_indicators if i["status"] == "ok"}
+    vix = by_id.get("VIXCLS")
+    hy = by_id.get("BAMLH0A0HYM2")
+
+    vix_val = vix["actual"] if vix else None
+    hy_val = hy["actual"] if hy else None
+
+    if (vix_val is not None and vix_val >= 22.0) or (hy_val is not None and hy_val >= 4.2):
+        return {
+            "regime": "RISK-OFF / SAFE-HAVEN BID",
+            "tone": "risk_off",
+            "vix": vix_val,
+            "hy_spread": hy_val,
+            "gold_boost": True,
+            "summary": (
+                f"Volatilitas tinggi (VIX {vix_val:.1f}" if vix_val is not None else "Stres pasar meningkat"
+            ) + (f", HY Spread {hy_val:.2f}%" if hy_val is not None else "") +
+            "). Arus Safe-Haven berpotensi menopang XAUUSD meskipun USD sedang kuat.",
+        }
+    if (vix_val is not None and vix_val >= 17.5) or (hy_val is not None and hy_val >= 3.5):
+        return {
+            "regime": "WASPADA / VOLATILITAS MENINGKAT",
+            "tone": "caution",
+            "vix": vix_val,
+            "hy_spread": hy_val,
+            "gold_boost": False,
+            "summary": (
+                f"Sentimen pasar mulai hati-hati (VIX {vix_val:.1f}" if vix_val is not None else "Volatilitas moderat"
+            ) + (f", HY Spread {hy_val:.2f}%" if hy_val is not None else "") +
+            "). Korelasi normal Yield/DXY vs XAUUSD masih berlaku, namun waspadai spike tiba-tiba.",
+        }
+    return {
+        "regime": "RISK-ON / KORELASI NORMAL",
+        "tone": "risk_on",
+        "vix": vix_val,
+        "hy_spread": hy_val,
+        "gold_boost": False,
+        "summary": (
+            f"Pasar cenderung tenang (VIX {vix_val:.1f}" if vix_val is not None else "Stres pasar rendah"
+        ) + (f", HY Spread {hy_val:.2f}%" if hy_val is not None else "") +
+        "). Pergerakan XAUUSD dominan mengikuti arah Real Yield (DFII10) dan US Dollar (DXY).",
+    }
+
+
+def detect_divergence(composite_score: float, market_quotes: Dict[str, Any]) -> Dict[str, Any]:
+    xau = market_quotes.get("xauusd", {})
+    if xau.get("status") != "ok":
+        return {
+            "status": "unavailable",
+            "label": "Harga Live Tidak Tersedia",
+            "tone": "neutral",
+            "detail": "Tidak dapat membandingkan divergensi harga karena feed kuotasi live sedang offline.",
+        }
+
+    pct = float(xau.get("change_pct", 0.0))
+    # Fundamental Bullish Gold (composite <= -12), Price Down (<= -0.35%)
+    if composite_score <= -12 and pct <= -0.35:
+        return {
+            "status": "bullish_divergence",
+            "label": "DIVERGENSI BULLISH XAUUSD",
+            "tone": "dovish",
+            "detail": (
+                f"Fundamental mendukung XAUUSD naik (Skor {composite_score:+.1f}), namun harga harian terkoreksi {pct:+.2f}%. "
+                "Menarik untuk pantau area support / peluang Buy on Dip."
+            ),
+        }
+    # Fundamental Bearish Gold (composite >= 12), Price Up (>= +0.35%)
+    if composite_score >= 12 and pct >= 0.35:
+        return {
+            "status": "bearish_divergence",
+            "label": "DIVERGENSI BEARISH XAUUSD",
+            "tone": "hawkish",
+            "detail": (
+                f"Fundamental menekan XAUUSD (Skor {composite_score:+.1f}), namun harga harian naik {pct:+.2f}%. "
+                "Waspadai false breakout atau cek apakah Safe-Haven Bid sedang aktif."
+            ),
+        }
+    if (composite_score <= -12 and pct > 0) or (composite_score >= 12 and pct < 0):
+        return {
+            "status": "aligned",
+            "label": "SELARAS (Konfirmasi Fundamental)",
+            "tone": "aligned",
+            "detail": (
+                f"Arah harga XAUUSD harian ({pct:+.2f}%) bergerak searah dengan bias fundamental Makro ({composite_score:+.1f})."
+            ),
+        }
+    return {
+        "status": "neutral",
+        "label": "NETRAL / KONSOLIDASI",
+        "tone": "neutral",
+        "detail": f"Skor fundamental ({composite_score:+.1f}) dan perubahan harga XAUUSD ({pct:+.2f}%) berada dalam fase keseimbangan.",
+    }
+
+
 def build_high_impact_predictions(
     labor: Dict[str, Any],
     inflation: Dict[str, Any],
@@ -839,7 +1172,6 @@ def build_high_impact_predictions(
     composite_score: float,
     calendar_events: List[Dict[str, Any]],
 ) -> List[Dict[str, Any]]:
-    # Map upcoming / weekly calendar events per high-impact focus
     labor_events = [e["title"] for e in calendar_events if e["cluster_key"] == "labor"]
     infl_events = [e["title"] for e in calendar_events if e["cluster_key"] == "inflation"]
     fomc_events = [
@@ -847,7 +1179,6 @@ def build_high_impact_predictions(
         if e["cluster_key"] in ("growth", "housing_consumer", "fed")
     ]
 
-    # 1. NFP Prediction
     l_score = labor["score"]
     if l_score >= 15:
         nfp_dir = "Cenderung KUAT (Beat / Di Atas Forecast)"
@@ -873,11 +1204,10 @@ def build_high_impact_predictions(
             f"Data tenaga kerja berimbang (skor {l_score}). Arah NFP akan sangat ditentukan oleh revisi bulan lalu dan pertumbuhan upah."
         )
 
-    # 2. CPI / PCE Prediction
     i_score = inflation["score"]
     if i_score >= 15:
         cpi_dir = "Tekanan Inflasi PANAS (Sticky / Naik)"
-        cpi_gold = "Bearish XAUUSD • Yield US10Y Naik"
+        cpi_gold = "Bearish XAUUSD • Real Yield Naik"
         cpi_tone = "hawkish"
         cpi_reason = (
             f"Klaster Inflasi mencatat skor +{i_score} ({inflation['hawkish_count']} indikator naik). "
@@ -885,7 +1215,7 @@ def build_high_impact_predictions(
         )
     elif i_score <= -15:
         cpi_dir = "Tren Disinflasi / Inflasi MELANDAI"
-        cpi_gold = "Bullish XAUUSD • Yield US10Y Turun"
+        cpi_gold = "Bullish XAUUSD • Real Yield Turun"
         cpi_tone = "dovish"
         cpi_reason = (
             f"Klaster Inflasi di skor {i_score} menunjukkan pendinginan tekanan harga produsen dan konsumen, membuka ruang pemangkasan suku bunga Fed."
@@ -898,7 +1228,6 @@ def build_high_impact_predictions(
             f"Tekanan harga produsen & konsumen relatif mendatar (skor {i_score}). Pasar menunggu deviasi Core MoM."
         )
 
-    # 3. FOMC / GDP Prediction
     fomc_score = round((composite_score * 0.7) + (growth["score"] * 0.3), 1)
     if fomc_score >= 15:
         fomc_dir = "The Fed Cenderung HAWKISH (Higher-for-Longer)"
@@ -932,6 +1261,11 @@ def build_high_impact_predictions(
             "tone": nfp_tone,
             "reason": nfp_reason,
             "weekly_catalysts": labor_events[:4],
+            "playbook": {
+                "beat": "NFP > Forecast & Unemployment turun → DXY & US2Y melonjak, XAUUSD tertekan cepat.",
+                "inline": "Sesuai konsensus → fokus ke revisi bulan lalu & Average Hourly Earnings (waspada whipsaw).",
+                "miss": "NFP < Forecast & Unemployment naik → ekspektasi Rate Cut naik, XAUUSD berpotensi rally.",
+            },
         },
         {
             "target": "CPI & Core PCE",
@@ -941,6 +1275,11 @@ def build_high_impact_predictions(
             "tone": cpi_tone,
             "reason": cpi_reason,
             "weekly_catalysts": infl_events[:4],
+            "playbook": {
+                "beat": "Core CPI/PCE > Forecast → Real Yield (DFII10) & DXY naik, tekanan jual pada XAUUSD.",
+                "inline": "Sesuai ekspektasi → pasar menimbang tren 3 bulan & komponen inflasi jasa/shelter.",
+                "miss": "Core CPI/PCE < Forecast → sinyal disinflasi kuat, US10Y turun & katalis Bullish XAUUSD.",
+            },
         },
         {
             "target": "FOMC & GDP",
@@ -950,6 +1289,11 @@ def build_high_impact_predictions(
             "tone": fomc_tone,
             "reason": fomc_reason,
             "weekly_catalysts": fomc_events[:4],
+            "playbook": {
+                "beat": "Nada Powell Hawkish / GDP kuat → pasar kurangi ekspektasi pemangkasan suku bunga (USD ↑, Gold ↓).",
+                "inline": "Nada Data-Dependent → volatilitas tinggi saat konferensi pers, cenderung range-bound.",
+                "miss": "Nada Powell Dovish / GDP melambat → US2Y turun tajam, DXY melemah & XAUUSD menguat.",
+            },
         },
     ]
 
@@ -959,8 +1303,9 @@ def build_high_impact_predictions(
 async def health_check() -> Dict[str, Any]:
     return {
         "status": "ok",
-        "service": "MacroPulse FastAPI Serverless",
+        "service": "MacroPulse v3.0 FastAPI Serverless",
         "fred_api_configured": bool(os.getenv("FRED_API_KEY")),
+        "series_count": len(FRED_SERIES_CONFIG),
         "timestamp_wib": datetime.now(WIB_TZ).strftime("%d %b %Y • %H:%M:%S WIB"),
     }
 
@@ -975,8 +1320,8 @@ async def get_macro_data(
     fred_api_key = os.getenv("FRED_API_KEY", "").strip()
 
     timeout = httpx.Timeout(8.0, connect=4.0)
-    limits = httpx.Limits(max_connections=25, max_keepalive_connections=20)
-    semaphore = asyncio.Semaphore(8)
+    limits = httpx.Limits(max_connections=30, max_keepalive_connections=25)
+    semaphore = asyncio.Semaphore(10)
 
     async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
         fred_tasks = [
@@ -984,14 +1329,17 @@ async def get_macro_data(
             for cfg in FRED_SERIES_CONFIG
         ]
         calendar_task = fetch_faireconomy_usd(client, refresh=refresh)
-        results = await asyncio.gather(calendar_task, *fred_tasks)
+        market_task = fetch_market_quotes(client, refresh=refresh)
+        results = await asyncio.gather(calendar_task, market_task, *fred_tasks)
 
     calendar_data: Dict[str, Any] = results[0]
-    fred_results: List[Dict[str, Any]] = list(results[1:])
+    market_quotes: Dict[str, Any] = results[1]
+    fred_results: List[Dict[str, Any]] = list(results[2:])
 
     labor_list = [r for r in fred_results if r["cluster"] == "labor"]
     inflation_list = [r for r in fred_results if r["cluster"] == "inflation"]
     growth_list = [r for r in fred_results if r["cluster"] == "growth"]
+    regime_list = [r for r in fred_results if r["cluster"] == "regime"]
 
     labor_cluster = compute_cluster_summary(
         "labor", "Klaster Tenaga Kerja", "Prediktor NFP", labor_list
@@ -1000,13 +1348,17 @@ async def get_macro_data(
         "inflation", "Klaster Inflasi", "Prediktor CPI / PCE", inflation_list
     )
     growth_cluster = compute_cluster_summary(
-        "growth", "Klaster Pertumbuhan, Konsumsi & Yield", "Prediktor GDP / FOMC", growth_list
+        "growth", "Klaster Pertumbuhan & Yield (TIPS/2Y/10Y)", "Prediktor GDP / FOMC", growth_list
+    )
+    regime_cluster = compute_cluster_summary(
+        "regime", "Klaster Risk Regime & Safe-Haven", "Detektor Stres Pasar", regime_list
     )
 
     fred_composite = (
         labor_cluster["score"] * CLUSTER_WEIGHTS["labor"]
         + inflation_cluster["score"] * CLUSTER_WEIGHTS["inflation"]
         + growth_cluster["score"] * CLUSTER_WEIGHTS["growth"]
+        + regime_cluster["score"] * CLUSTER_WEIGHTS["regime"]
     )
     composite_score = round(
         clamp(fred_composite + calendar_data.get("calendar_adjustment", 0.0), -100.0, 100.0),
@@ -1014,9 +1366,37 @@ async def get_macro_data(
     )
 
     overall_sig = signal_from_score(composite_score)
+    market_regime = detect_market_regime(regime_list)
+    divergence = detect_divergence(composite_score, market_quotes)
 
-    # Conviction / alignment across 16 FRED indicators
+    # Top drivers breakdown (exact weighted contributions)
     ok_fred = [r for r in fred_results if r["status"] == "ok"]
+    sorted_by_contrib = sorted(ok_fred, key=lambda x: x.get("contribution_pts", 0.0), reverse=True)
+    top_hawkish = [
+        {
+            "series_id": r["series_id"],
+            "short_name": r["short_name"],
+            "actual_fmt": r["actual_fmt"],
+            "delta_fmt": r["delta_fmt"],
+            "score": r["score"],
+            "contribution_pts": r["contribution_pts"],
+            "cluster": r["cluster"],
+        }
+        for r in sorted_by_contrib if r.get("contribution_pts", 0.0) > 0
+    ][:3]
+    top_dovish = [
+        {
+            "series_id": r["series_id"],
+            "short_name": r["short_name"],
+            "actual_fmt": r["actual_fmt"],
+            "delta_fmt": r["delta_fmt"],
+            "score": r["score"],
+            "contribution_pts": r["contribution_pts"],
+            "cluster": r["cluster"],
+        }
+        for r in reversed(sorted_by_contrib) if r.get("contribution_pts", 0.0) < 0
+    ][:3]
+
     total_hawkish = sum(1 for r in ok_fred if r["score"] >= 12)
     total_dovish = sum(1 for r in ok_fred if r["score"] <= -12)
     total_neutral = len(ok_fred) - total_hawkish - total_dovish
@@ -1030,13 +1410,12 @@ async def get_macro_data(
     else:
         conviction = "RENDAH / MIXED (Konfluensi Terbelah)"
 
-    # Narratives for XAUUSD & DXY
     if composite_score >= 35:
         gold_bias = "STRONG BEARISH"
         dxy_bias = "STRONG BULLISH"
         gold_narrative = (
-            "Tekanan makro AS kuat di seluruh klaster (tenaga kerja ketat & inflasi panas). "
-            "Ekspektasi suku bunga tinggi The Fed dan dorongan yield obligasi menjadi hambatan utama bagi XAUUSD."
+            "Tekanan makro AS kuat di seluruh klaster (tenaga kerja ketat, inflasi panas, & Real Yield TIPS naik). "
+            "Ekspektasi suku bunga tinggi The Fed menjadi hambatan utama bagi XAUUSD."
         )
         dxy_narrative = (
             "Fundamental makro AS mendukung penguatan US Dollar secara luas. "
@@ -1047,7 +1426,7 @@ async def get_macro_data(
         dxy_bias = "BULLISH (Cenderung Menguat)"
         gold_narrative = (
             "Mayoritas indikator pendahulu FRED mengarah pro-USD. Kenaikan pada XAUUSD rawan tertahan di area resistensi "
-            "selama data inflasi dan tenaga kerja belum menunjukkan pendinginan signifikan."
+            "selama Real Yield (DFII10) dan inflasi belum mendingin."
         )
         dxy_narrative = (
             "Bias fundamental mendukung DXY menguat secara bertahap menjelang rilis High-Impact News terdekat."
@@ -1056,7 +1435,7 @@ async def get_macro_data(
         gold_bias = "STRONG BULLISH"
         dxy_bias = "STRONG BEARISH"
         gold_narrative = (
-            "Pelemahan luas pada indikator pendahulu AS (pendinginan inflasi, klaim naik, atau konsumsi melambat) "
+            "Pelemahan luas pada indikator pendahulu AS (pendinginan inflasi, klaim naik, atau penurunan Real Yield) "
             "memicu ekspektasi Fed Dovish/Rate Cut — katalis Bullish kuat bagi XAUUSD."
         )
         dxy_narrative = (
@@ -1083,6 +1462,9 @@ async def get_macro_data(
             "Sinyal fundamental DXY masih berimbang. Tunggu deviasi aktual pada rilis High-Impact minggu ini untuk konfirmasi arah."
         )
 
+    if market_regime["gold_boost"] and composite_score > 0:
+        gold_narrative += " ⚠️ Catatan: Mode RISK-OFF aktif (VIX/Credit Spread tinggi), arus Safe-Haven dapat menahan penurunan emas."
+
     predictions = build_high_impact_predictions(
         labor_cluster,
         inflation_cluster,
@@ -1090,6 +1472,15 @@ async def get_macro_data(
         composite_score,
         calendar_data["events"],
     )
+
+    # Extract Real Yield value for top ticker strip
+    dfii10 = next((r for r in growth_list if r["series_id"] == "DFII10" and r["status"] == "ok"), None)
+    market_quotes["real_yield_10y"] = {
+        "label": "US10Y Real Yield (TIPS)",
+        "price_fmt": dfii10["actual_fmt"] if dfii10 else "N/A",
+        "delta_fmt": dfii10["delta_fmt"] if dfii10 else "-",
+        "status": "ok" if dfii10 else "error",
+    }
 
     now_wib = datetime.now(WIB_TZ)
     day_name = HARI_ID[now_wib.weekday()]
@@ -1100,7 +1491,7 @@ async def get_macro_data(
     payload = {
         "meta": {
             "app": "MacroPulse",
-            "version": "2.0.0",
+            "version": "3.0.0",
             "synced_wib": synced_wib,
             "synced_iso": now_wib.isoformat(),
             "elapsed_ms": elapsed_ms,
@@ -1110,6 +1501,13 @@ async def get_macro_data(
             "calendar_status": calendar_data["status"],
             "calendar_total_usd": calendar_data["total_usd_events"],
             "refresh_forced": refresh,
+        },
+        "market_quotes": market_quotes,
+        "divergence": divergence,
+        "market_regime": market_regime,
+        "top_drivers": {
+            "hawkish": top_hawkish,
+            "dovish": top_dovish,
         },
         "summary": {
             "composite_score": composite_score,
@@ -1139,6 +1537,7 @@ async def get_macro_data(
             "labor": labor_cluster,
             "inflation": inflation_cluster,
             "growth": growth_cluster,
+            "regime": regime_cluster,
         },
         "calendar": calendar_data,
     }
@@ -1173,4 +1572,4 @@ async def serve_local_frontend() -> Any:
     index_path = BASE_DIR / "public" / "index.html"
     if index_path.exists():
         return FileResponse(index_path)
-    return {"message": "MacroPulse API is running. Visit /api/macro-data"}
+    return {"message": "MacroPulse API v3.0 is running. Visit /api/macro-data"}

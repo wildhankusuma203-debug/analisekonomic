@@ -3,12 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="MacroPulse — Full-Spectrum Auto-Analyzer Indikator Awal USD (FRED 16 Seri + Kalender FairEconomy Lengkap) & Bias XAUUSD secara otomatis." />
-  <title>MacroPulse — Full-Spectrum USD Leading Indicator &amp; XAUUSD Auto-Analyzer</title>
+  <meta name="description" content="MacroPulse v3.0 — Full-Spectrum Auto-Analyzer 20 Seri FRED (termasuk Real Yield DFII10, US2Y, VIX & Credit Spread), Live Ticker, Simulator What-If, Chart Historis & Kalender USD Lengkap." />
+  <title>MacroPulse v3.0 — Full-Spectrum USD &amp; XAUUSD Macro Terminal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -37,35 +38,47 @@
       color: #e2e8f0;
       font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     }
-    .tabular-nums {
-      font-variant-numeric: tabular-nums;
-    }
-    .custom-scroll::-webkit-scrollbar {
-      height: 6px;
-      width: 6px;
-    }
-    .custom-scroll::-webkit-scrollbar-track {
-      background: #0c121e;
-    }
-    .custom-scroll::-webkit-scrollbar-thumb {
-      background: #2c3c55;
-      border-radius: 9999px;
-    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .custom-scroll::-webkit-scrollbar { height: 6px; width: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: #0c121e; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #2c3c55; border-radius: 9999px; }
     @keyframes shimmer {
       0% { opacity: 0.45; }
       50% { opacity: 0.85; }
       100% { opacity: 0.45; }
     }
-    .loading-pulse {
-      animation: shimmer 1.4s ease-in-out infinite;
+    .loading-pulse { animation: shimmer 1.4s ease-in-out infinite; }
+    body.compact-mode .detail-only { display: none !important; }
+    input[type="range"].macro-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: #1e293b;
+      outline: none;
+    }
+    input[type="range"].macro-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #060911;
+      cursor: pointer;
     }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
 
+  <!-- TOAST NOTIFICATION -->
+  <div id="toastNotice" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-lg bg-emerald-950/95 border border-emerald-600/70 text-emerald-200 text-xs font-mono shadow-xl">
+    Ringkasan makro berhasil disalin ke clipboard!
+  </div>
+
   <!-- TOP NAVIGATION / STATUS BAR -->
   <header class="sticky top-0 z-30 border-b border-terminal-border bg-terminal-bg/95 backdrop-blur-md">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
       <div class="flex items-center gap-3 min-w-0">
         <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
           <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -75,27 +88,52 @@
         <div class="min-w-0">
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-100">MacroPulse</h1>
-            <span class="px-2 py-0.5 text-[11px] font-mono font-semibold rounded bg-slate-800 text-sky-300 border border-slate-700">
-              FULL-SPECTRUM AUTO-ANALYZER
+            <span class="px-2 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-500/15 text-amber-300 border border-amber-500/35">
+              v3.0 TERMINAL
             </span>
           </div>
-          <p class="text-xs text-slate-400 truncate">
-            Indikator Awal USD (16 Seri FRED + Semua Rilis USD FairEconomy) &rarr; Bias XAUUSD &amp; DXY
+          <p class="text-[11px] text-slate-400 truncate">
+            20 Seri FRED (incl. Real Yield &amp; VIX) + Live Ticker + Simulator What-If &rarr; XAUUSD &amp; DXY
           </p>
         </div>
       </div>
 
-      <!-- Sync Info & Force Refresh -->
-      <div class="flex flex-wrap items-center gap-2.5 text-xs">
-        <div id="sourceHealthBadges" class="flex flex-wrap items-center gap-1.5 font-mono">
+      <!-- Controls & Health -->
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <div id="sourceHealthBadges" class="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
           <span class="px-2 py-1 rounded bg-terminal-panel border border-terminal-border text-slate-400">
-            Menyambungkan API...
+            Menyambungkan...
           </span>
         </div>
-        <div class="px-2.5 py-1.5 rounded-lg bg-terminal-panel border border-terminal-border font-mono text-slate-300">
-          <span class="text-slate-500 mr-1">Sync:</span>
-          <span id="syncedWibLabel">--</span>
-        </div>
+
+        <button
+          id="btnCompactToggle"
+          onclick="toggleCompactMode()"
+          title="Ubah tampilan Ringkas atau Detail"
+          class="px-2.5 py-1.5 rounded-lg bg-terminal-panel hover:bg-slate-800 border border-terminal-border text-slate-300 font-mono text-[11px] transition-colors cursor-pointer"
+        >
+          Mode: Detail
+        </button>
+
+        <button
+          onclick="openGlossaryModal()"
+          title="Panduan & Glosarium Istilah Makro"
+          class="px-2.5 py-1.5 rounded-lg bg-terminal-panel hover:bg-slate-800 border border-terminal-border text-sky-300 font-mono text-[11px] transition-colors cursor-pointer"
+        >
+          ? Panduan
+        </button>
+
+        <button
+          onclick="copyMacroBrief()"
+          title="Salin ringkasan makro siap tempel ke Telegram/jurnal trading"
+          class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-terminal-panel hover:bg-slate-800 border border-terminal-border text-emerald-300 font-mono text-[11px] transition-colors cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+          Salin Brief
+        </button>
+
         <button
           id="btnForceRefresh"
           onclick="loadMacroData(true)"
@@ -104,8 +142,21 @@
           <svg id="refreshIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
           </svg>
-          <span id="refreshBtnText">Force Refresh</span>
+          <span id="refreshBtnText">Refresh</span>
         </button>
+      </div>
+    </div>
+
+    <!-- LIVE MARKET TICKER STRIP -->
+    <div class="border-t border-terminal-border/80 bg-terminal-surface/90">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+        <div id="liveTickerStrip" class="flex flex-wrap items-center gap-3 sm:gap-5">
+          <span class="text-slate-500">Memuat kuotasi live XAUUSD, DXY, US10Y &amp; Real Yield...</span>
+        </div>
+        <div class="flex items-center gap-2 text-slate-400">
+          <span class="text-slate-500">Sync:</span>
+          <span id="syncedWibLabel" class="text-slate-300">--</span>
+        </div>
       </div>
     </div>
   </header>
@@ -123,53 +174,109 @@
       </button>
     </div>
 
+    <!-- LIVE COUNTDOWN & DIVERGENCE BAR -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+      <!-- Live Countdown to Next High-Impact USD Event -->
+      <div id="countdownBanner" class="lg:col-span-7 bg-terminal-surface border border-terminal-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1 min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+              <span class="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse"></span>
+              NEXT HIGH-IMPACT USD
+            </span>
+            <span id="nextEventClusterTag" class="text-[10px] font-mono text-slate-400">--</span>
+          </div>
+          <div id="nextEventTitle" class="text-sm font-bold text-slate-100 truncate">
+            Mencari jadwal High-Impact USD terdekat...
+          </div>
+          <div id="nextEventMeta" class="text-[11px] font-mono text-slate-400">
+            --
+          </div>
+        </div>
+        <div class="shrink-0 text-left sm:text-right bg-terminal-panel border border-terminal-border rounded-lg px-3.5 py-2">
+          <div class="text-[10px] font-mono uppercase text-slate-500">Hitung Mundur (WIB)</div>
+          <div id="nextEventCountdown" class="text-lg sm:text-xl font-mono font-bold text-amber-300 tabular-nums">
+            --:--:--
+          </div>
+        </div>
+      </div>
+
+      <!-- Fundamental vs Live Price Divergence Alert -->
+      <div id="divergenceCard" class="lg:col-span-5 bg-terminal-surface border border-terminal-border rounded-xl p-4 flex flex-col justify-between space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            Detektor Divergensi (Fundamental vs Harga Live)
+          </span>
+          <span id="divergenceBadge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold border bg-slate-800 text-slate-300 border-slate-700">
+            MEMERIKSA...
+          </span>
+        </div>
+        <p id="divergenceDetail" class="text-xs text-slate-300 leading-relaxed">
+          Membandingkan arah Composite Score Makro terhadap pergerakan harian XAUUSD...
+        </p>
+      </div>
+    </section>
+
     <!-- ================================================================ -->
-    <!-- BAGIAN ATAS: EXECUTIVE MACRO SUMMARY & HIGH-IMPACT FORECASTS     -->
+    <!-- BAGIAN ATAS: EXECUTIVE MACRO SUMMARY (GAUGE + XAUUSD + DXY)      -->
     <!-- ================================================================ -->
     <section class="space-y-4">
-      <!-- Row 1: 3 Hero Cards (Composite Score, XAUUSD Bias, DXY Bias) -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
 
-        <!-- Card 1: Skor Komposit Makro USD (5 cols) -->
-        <div class="lg:col-span-5 bg-terminal-surface border border-terminal-border rounded-xl p-5 flex flex-col justify-between space-y-4">
+        <!-- Card 1: Composite Score + Semi-Circular Gauge (5 cols) -->
+        <div class="lg:col-span-5 bg-terminal-surface border border-terminal-border rounded-xl p-5 flex flex-col justify-between space-y-3">
           <div class="flex items-start justify-between gap-3">
             <div>
               <span class="text-[11px] font-mono uppercase tracking-wider text-slate-400">
                 Skor Komposit Makro USD
               </span>
               <h2 class="text-sm font-semibold text-slate-200 mt-0.5">
-                Akumulasi 3 Klaster FRED (16 Seri) + Live Kalender
+                4 Klaster FRED (20 Seri Anti-Noise) + Kalender
               </h2>
             </div>
             <div class="text-right">
               <div id="compositeScoreVal" class="text-3xl sm:text-4xl font-mono font-bold tabular-nums text-slate-100 leading-none">
                 --
               </div>
-              <div class="text-[11px] font-mono text-slate-500 mt-1">Skala -100 s/d +100</div>
+              <div class="text-[10px] font-mono text-slate-500 mt-1">Skala -100 s/d +100</div>
             </div>
           </div>
 
-          <!-- Horizontal Gauge Bar -->
-          <div class="space-y-2">
-            <div class="relative h-3.5 w-full rounded-full bg-terminal-bg border border-terminal-border overflow-hidden">
-              <div class="absolute left-1/2 top-0 bottom-0 w-0.5 bg-slate-500 z-10"></div>
-              <div id="compositeGaugeFill" class="h-full transition-all duration-500" style="margin-left:50%; width:0%;"></div>
-            </div>
-            <div class="flex justify-between text-[11px] font-mono text-slate-400">
-              <span>-100 Dovish (Gold &uarr;)</span>
-              <span>0 Netral</span>
-              <span>+100 Hawkish (USD &uarr;)</span>
-            </div>
+          <!-- SVG Semi-Circular Gauge -->
+          <div class="flex flex-col items-center py-1">
+            <svg viewBox="0 0 220 118" class="w-52 h-28 overflow-visible">
+              <defs>
+                <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#10b981" />
+                  <stop offset="50%" stop-color="#f59e0b" />
+                  <stop offset="100%" stop-color="#f43f5e" />
+                </linearGradient>
+              </defs>
+              <!-- Track arc -->
+              <path d="M 20 105 A 90 90 0 0 1 200 105" fill="none" stroke="#1e293b" stroke-width="14" stroke-linecap="round" />
+              <!-- Color arc (Dovish Gold Up -> Neutral -> Hawkish USD Up) -->
+              <path d="M 20 105 A 90 90 0 0 1 200 105" fill="none" stroke="url(#gaugeGrad)" stroke-width="10" stroke-linecap="round" opacity="0.85" />
+              <!-- Center tick -->
+              <line x1="110" y1="8" x2="110" y2="24" stroke="#94a3b8" stroke-width="2" />
+              <!-- Needle -->
+              <g id="gaugeNeedleGroup" transform="rotate(0 110 105)" style="transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);">
+                <line x1="110" y1="105" x2="110" y2="24" stroke="#f8fafc" stroke-width="3" stroke-linecap="round" />
+                <circle cx="110" cy="105" r="6" fill="#38bdf8" stroke="#060911" stroke-width="2" />
+              </g>
+              <text x="16" y="116" fill="#34d399" font-size="9" font-family="JetBrains Mono">-100 Gold ↑</text>
+              <text x="102" y="116" fill="#94a3b8" font-size="9" font-family="JetBrains Mono">0</text>
+              <text x="155" y="116" fill="#fb7185" font-size="9" font-family="JetBrains Mono">+100 USD ↑</text>
+            </svg>
           </div>
 
           <!-- Alignment & Conviction Footer -->
-          <div class="pt-3 border-t border-terminal-border flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2 font-mono">
+          <div class="pt-2.5 border-t border-terminal-border flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-1.5 font-mono text-[11px]">
               <span id="countHawkish" class="px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-800/60">0 Hawkish</span>
               <span id="countNeutral" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">0 Netral</span>
               <span id="countDovish" class="px-2 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-800/60">0 Dovish</span>
             </div>
-            <span id="convictionLabel" class="font-mono text-slate-300 font-semibold">--</span>
+            <span id="convictionLabel" class="font-mono text-[11px] text-slate-300 font-semibold">--</span>
           </div>
         </div>
 
@@ -182,7 +289,7 @@
               </span>
               <h2 class="text-base font-bold text-slate-100 mt-0.5">Bias XAUUSD (Gold)</h2>
             </div>
-            <span id="xauBiasBadge" class="px-2.5 py-1 rounded-md text-xs font-mono font-bold border">
+            <span id="xauBiasBadge" class="px-2.5 py-1 rounded-md text-[11px] font-mono font-bold border">
               MEMUAT...
             </span>
           </div>
@@ -190,8 +297,12 @@
             --
           </div>
           <p id="xauNarrative" class="text-xs text-slate-400 leading-relaxed">
-            Menghitung korelasi imbal hasil US10Y, tekanan inflasi Core PCE/CPI, dan pasar tenaga kerja AS terhadap harga emas...
+            Menghitung korelasi Real Yield TIPS (DFII10), Core PCE/CPI, dan pasar tenaga kerja AS terhadap XAUUSD...
           </p>
+          <div id="safeHavenPillBox" class="pt-2 border-t border-terminal-border/80 flex items-center justify-between gap-2 text-[11px] font-mono">
+            <span class="text-slate-500">Regime Pasar:</span>
+            <span id="regimeStatusBadge" class="px-2 py-0.5 rounded border bg-slate-800 text-slate-300 border-slate-700">--</span>
+          </div>
         </div>
 
         <!-- Card 3: Bias DXY (US Dollar) (3 cols) -->
@@ -203,7 +314,7 @@
               </span>
               <h2 class="text-base font-bold text-slate-100 mt-0.5">Bias DXY</h2>
             </div>
-            <span id="dxyBiasBadge" class="px-2 py-1 rounded-md text-[11px] font-mono font-bold border">
+            <span id="dxyBiasBadge" class="px-2 py-1 rounded-md text-[10px] font-mono font-bold border">
               --
             </span>
           </div>
@@ -213,56 +324,228 @@
           <p id="dxyNarrative" class="text-xs text-slate-400 leading-relaxed">
             Menganalisis kekuatan makro USD lintas klaster...
           </p>
+          <div class="pt-2 border-t border-terminal-border/80 text-[11px] font-mono flex items-center justify-between text-slate-400">
+            <span>Kalender Adj:</span>
+            <span id="calendarAdjLabel" class="font-bold text-slate-200">0.0 pts</span>
+          </div>
         </div>
       </div>
 
-      <!-- Row 2: Prediksi Awal High-Impact News Terdekat (NFP / CPI-PCE / FOMC-GDP) -->
+      <!-- Row 2: Radar Chart 4 Klaster + Top Drivers Breakdown ("Kenapa Bias Ini Terbentuk?") -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <!-- Radar Chart + Regime Detail (5 cols) -->
+        <div class="lg:col-span-5 bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 flex flex-col justify-between space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-100">Radar Kekuatan 4 Klaster</h3>
+              <p class="text-[11px] text-slate-400">Skor dinormalisasi 0–100 (50 = Netral, &gt;50 Hawkish USD, &lt;50 Dovish Gold ↑)</p>
+            </div>
+          </div>
+          <div class="relative h-52 w-full">
+            <canvas id="clusterRadarChart"></canvas>
+          </div>
+          <div id="regimeExplanationBox" class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-xs text-slate-300 leading-relaxed">
+            Memuat analisis Risk Regime (VIX &amp; Credit Spread)...
+          </div>
+        </div>
+
+        <!-- Top Drivers Transparency Breakdown (7 cols) -->
+        <div class="lg:col-span-7 bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 flex flex-col justify-between space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-slate-100">Kenapa Bias Ini Terbentuk? (Top Drivers Breakdown)</h3>
+              <p class="text-[11px] text-slate-400">
+                Indikator FRED dengan kontribusi poin terbesar terhadap Skor Komposit — klik indikator untuk lihat grafik historisnya.
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1">
+            <!-- Top Hawkish Drivers -->
+            <div class="p-3.5 rounded-xl bg-terminal-panel border border-emerald-900/50 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold text-emerald-300 uppercase">Top Pendorong Hawkish (USD ↑ / Gold ↓)</span>
+              </div>
+              <div id="topHawkishList" class="space-y-2">
+                <div class="h-10 rounded bg-terminal-bg loading-pulse"></div>
+              </div>
+            </div>
+
+            <!-- Top Dovish Drivers -->
+            <div class="p-3.5 rounded-xl bg-terminal-panel border border-rose-900/50 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-mono font-bold text-rose-300 uppercase">Top Pendorong Dovish (USD ↓ / Gold ↑)</span>
+              </div>
+              <div id="topDovishList" class="space-y-2">
+                <div class="h-10 rounded bg-terminal-bg loading-pulse"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Row 3: Prediksi Awal High-Impact News + Playbook If-Then -->
       <div class="bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 space-y-3.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-sm sm:text-base font-bold text-slate-100">
-              Prediksi Awal High-Impact News Terdekat (NFP &bull; CPI/PCE &bull; FOMC/GDP)
+              Prediksi Awal High-Impact News &amp; Playbook Skenario (If-Then)
             </h2>
             <p class="text-xs text-slate-400">
-              Proyeksi arah otomatis sebelum rilis besar berdasarkan akumulasi data pendahulu di FRED dan jadwal USD minggu ini.
+              Proyeksi arah otomatis + panduan reaksi pasar (Beat / In-Line / Miss) untuk NFP, CPI/PCE, dan FOMC/GDP.
             </p>
           </div>
         </div>
         <div id="highImpactPredictionsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          <!-- Skeleton -->
-          <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
-          <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
-          <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-44 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-44 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-44 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
         </div>
       </div>
     </section>
 
     <!-- ================================================================ -->
-    <!-- BAGIAN TENGAH: RADAR 3 KLASTER LEADING INDICATOR (16 SERI FRED)  -->
+    <!-- SIMULATOR SKENARIO "WHAT-IF" INTERAKTIF                          -->
+    <!-- ================================================================ -->
+    <section class="bg-terminal-surface border border-sky-900/60 rounded-xl p-4 sm:p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-terminal-border">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-sky-500/15 text-sky-300 border border-sky-500/40">
+              INTERAKTIF
+            </span>
+            <h2 class="text-sm sm:text-base font-bold text-slate-100">
+              Simulator Skenario &ldquo;What-If&rdquo; (Uji Dampak Rilis Berita Sebelum Terjadi)
+            </h2>
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">
+            Geser slider untuk mensimulasikan kejutan rilis data mendatang dan lihat perubahan Skor Komposit serta bias XAUUSD/DXY secara instan.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+          <button onclick="applySimPreset('hot')" class="px-2.5 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900/70 text-emerald-300 border border-emerald-800/60 cursor-pointer">
+            Preset: NFP &amp; CPI Panas
+          </button>
+          <button onclick="applySimPreset('dovish')" class="px-2.5 py-1 rounded bg-rose-950/70 hover:bg-rose-900/70 text-rose-300 border border-rose-800/60 cursor-pointer">
+            Preset: Disinflasi / Rate Cut
+          </button>
+          <button onclick="applySimPreset('riskoff')" class="px-2.5 py-1 rounded bg-amber-950/70 hover:bg-amber-900/70 text-amber-300 border border-amber-800/60 cursor-pointer">
+            Preset: VIX Risk-Off
+          </button>
+          <button onclick="resetSimulator()" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+        <!-- Sliders (8 cols) -->
+        <div class="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border space-y-2">
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-slate-300">Kejutan NFP / Tenaga Kerja</span>
+              <span id="simLaborVal" class="font-bold text-sky-300">0</span>
+            </div>
+            <input id="simLabor" type="range" min="-50" max="50" value="0" oninput="updateSimulator()" class="w-full macro-slider" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-500">
+              <span>NFP Miss (Dovish)</span>
+              <span>NFP Beat (Hawkish)</span>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border space-y-2">
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-slate-300">Kejutan Core CPI / PCE</span>
+              <span id="simInflVal" class="font-bold text-sky-300">0</span>
+            </div>
+            <input id="simInfl" type="range" min="-50" max="50" value="0" oninput="updateSimulator()" class="w-full macro-slider" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-500">
+              <span>Inflasi Turun</span>
+              <span>Inflasi Panas</span>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border space-y-2">
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-slate-300">Arah Real Yield (DFII10 / US2Y)</span>
+              <span id="simYieldVal" class="font-bold text-sky-300">0</span>
+            </div>
+            <input id="simYield" type="range" min="-50" max="50" value="0" oninput="updateSimulator()" class="w-full macro-slider" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-500">
+              <span>Yield Turun</span>
+              <span>Yield Melonjak</span>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border space-y-2">
+            <div class="flex justify-between text-xs font-mono">
+              <span class="text-slate-300">Stres Pasar (VIX / Safe-Haven)</span>
+              <span id="simRegimeVal" class="font-bold text-sky-300">0</span>
+            </div>
+            <input id="simRegime" type="range" min="-40" max="40" value="0" oninput="updateSimulator()" class="w-full macro-slider" />
+            <div class="flex justify-between text-[10px] font-mono text-slate-500">
+              <span>VIX Lonjak (Gold ↑)</span>
+              <span>Risk-On Tenang</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Simulated Result Output (4 cols) -->
+        <div class="lg:col-span-4 p-4 rounded-xl bg-terminal-bg border border-terminal-borderStrong space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-mono uppercase text-slate-400">Hasil Simulasi</span>
+            <span id="simDeltaBadge" class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-300 border border-slate-700">
+              Delta: 0.0
+            </span>
+          </div>
+          <div class="flex items-baseline justify-between">
+            <div id="simCompositeScore" class="text-3xl font-mono font-bold tabular-nums text-slate-100">--</div>
+            <div class="text-right text-[11px] font-mono">
+              <div class="text-slate-500">Aktual Saat Ini:</div>
+              <div id="simActualBase" class="text-slate-300 font-semibold">--</div>
+            </div>
+          </div>
+          <div class="pt-2.5 border-t border-terminal-border space-y-1.5 text-xs font-mono">
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">Simulasi XAUUSD:</span>
+              <span id="simGoldSignal" class="font-bold text-amber-300">--</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">Simulasi DXY:</span>
+              <span id="simUsdSignal" class="font-bold text-sky-300">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- BAGIAN TENGAH: RADAR 4 KLASTER LEADING INDICATOR (20 SERI FRED)  -->
     <!-- ================================================================ -->
     <section class="space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
         <div>
           <span class="text-[11px] font-mono uppercase tracking-wider text-sky-400">
-            Federal Reserve Economic Data (FRED API — Paralel Async)
+            Federal Reserve Economic Data (20 Seri Resmi AS &bull; Tren 3P Anti-Noise + Z-Score)
           </span>
           <h2 class="text-base sm:text-lg font-bold text-slate-100">
-            Radar 3 Klaster Leading Indicator (16 Seri Resmi AS)
+            Radar 4 Klaster Leading Indicator — Klik Baris untuk Grafik Historis 18 Periode
           </h2>
         </div>
         <div class="text-xs text-slate-400 font-mono">
-          Bobot Komposit: Tenaga Kerja 35% &bull; Inflasi 40% &bull; Pertumbuhan/Yield 25%
+          Bobot: Labor 30% &bull; Inflasi 35% &bull; Growth/Yield 25% &bull; Regime 10%
         </div>
       </div>
 
-      <!-- 3 Cluster Score Overview Cards -->
-      <div id="clusterOverviewGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <!-- 4 Cluster Score Overview Cards -->
+      <div id="clusterOverviewGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="h-28 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
         <div class="h-28 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
         <div class="h-28 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
         <div class="h-28 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
       </div>
 
-      <!-- Detailed 16 FRED Indicators Grouped by Cluster -->
+      <!-- Detailed 20 FRED Indicators Grouped by Cluster -->
       <div id="fredClustersDetail" class="space-y-4">
         <div class="h-48 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
       </div>
@@ -287,20 +570,13 @@
           </p>
         </div>
 
-        <!-- Impact Summary Pills -->
-        <div id="impactSummaryPills" class="flex flex-wrap items-center gap-1.5 text-xs font-mono">
-          <!-- Populated by JS -->
-        </div>
+        <div id="impactSummaryPills" class="flex flex-wrap items-center gap-1.5 text-xs font-mono"></div>
       </div>
 
-      <!-- Interactive Filter Controls (Cluster Filter + Impact Filter + Search) -->
+      <!-- Interactive Filter Controls -->
       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <!-- Cluster Filter Tabs -->
-        <div id="clusterFilterButtons" class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1 whitespace-nowrap">
-          <!-- Populated by JS -->
-        </div>
+        <div id="clusterFilterButtons" class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-1 whitespace-nowrap"></div>
 
-        <!-- Impact Filter & Search -->
         <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           <select
             id="impactFilterSelect"
@@ -351,13 +627,116 @@
     </section>
 
     <footer class="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">
-      MacroPulse v2.0 &bull; Python FastAPI Async Serverless &bull; Data: Federal Reserve Economic Data (FRED) &amp; FairEconomy Calendar &bull; Untuk referensi analisis makroekonomi, bukan nasihat keuangan.
+      MacroPulse v3.0 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20 Seri), FairEconomy &amp; Yahoo Finance Live &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
     </footer>
   </main>
+
+  <!-- ================================================================ -->
+  <!-- MODAL: HISTORICAL CHART & EDUCATION PER INDICATOR                -->
+  <!-- ================================================================ -->
+  <div id="indicatorModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4" onclick="if(event.target===this) closeIndicatorModal()">
+    <div class="w-full max-w-2xl bg-terminal-surface border border-terminal-borderStrong rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 bg-terminal-panel border-b border-terminal-border flex items-start justify-between gap-3">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="modalSeriesId" class="px-2 py-0.5 rounded bg-terminal-bg border border-terminal-border font-mono text-xs font-bold text-sky-300">--</span>
+            <span id="modalFreqBadge" class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono text-[10px]">--</span>
+            <span id="modalInvBadge" class="hidden px-2 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-800/60 font-mono text-[10px]">INVERSI</span>
+          </div>
+          <h3 id="modalTitle" class="text-base sm:text-lg font-bold text-slate-100 mt-1">--</h3>
+        </div>
+        <button onclick="closeIndicatorModal()" class="p-1.5 rounded-lg bg-terminal-bg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer">
+          ✕
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 max-h-[82vh] overflow-y-auto custom-scroll">
+        <!-- Stats strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center font-mono">
+          <div class="p-2.5 rounded-lg bg-terminal-panel border border-terminal-border">
+            <div class="text-[10px] text-slate-500">ACTUAL</div>
+            <div id="modalActual" class="text-sm font-bold text-slate-100 mt-0.5">--</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-terminal-panel border border-terminal-border">
+            <div class="text-[10px] text-slate-500">PREVIOUS</div>
+            <div id="modalPrev" class="text-sm font-semibold text-slate-300 mt-0.5">--</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-terminal-panel border border-terminal-border">
+            <div class="text-[10px] text-slate-500">DELTA</div>
+            <div id="modalDelta" class="text-sm font-bold mt-0.5">--</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-terminal-panel border border-terminal-border">
+            <div class="text-[10px] text-slate-500">TREN 3P / Z</div>
+            <div id="modalTrendZ" class="text-xs font-bold text-sky-300 mt-1">--</div>
+          </div>
+          <div class="p-2.5 rounded-lg bg-terminal-panel border border-terminal-border">
+            <div class="text-[10px] text-slate-500">KONTRIBUSI</div>
+            <div id="modalContrib" class="text-sm font-bold mt-0.5">--</div>
+          </div>
+        </div>
+
+        <!-- Historical Chart Canvas -->
+        <div class="p-3 rounded-xl bg-terminal-bg border border-terminal-border">
+          <div class="flex items-center justify-between text-[11px] font-mono text-slate-400 mb-2">
+            <span>Grafik Historis (18 Observasi Terakhir — FRED)</span>
+            <span id="modalTargetNote" class="text-amber-300"></span>
+          </div>
+          <div class="relative h-56 w-full">
+            <canvas id="indicatorHistoryChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Education Box -->
+        <div class="p-4 rounded-xl bg-sky-950/25 border border-sky-900/50 space-y-1.5">
+          <div class="text-xs font-mono font-bold text-sky-300 uppercase">Penjelasan &amp; Dampak ke USD / XAUUSD</div>
+          <p id="modalEducation" class="text-xs sm:text-sm text-slate-300 leading-relaxed">--</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================ -->
+  <!-- MODAL: PANDUAN & GLOSARIUM MAKRO                                 -->
+  <!-- ================================================================ -->
+  <div id="glossaryModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4" onclick="if(event.target===this) closeGlossaryModal()">
+    <div class="w-full max-w-2xl bg-terminal-surface border border-terminal-borderStrong rounded-2xl shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 bg-terminal-panel border-b border-terminal-border flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-100">Panduan Cepat &amp; Glosarium MacroPulse v3.0</h3>
+        <button onclick="closeGlossaryModal()" class="p-1.5 rounded-lg bg-terminal-bg hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer">✕</button>
+      </div>
+      <div class="p-5 space-y-3 text-xs sm:text-sm text-slate-300 max-h-[78vh] overflow-y-auto custom-scroll">
+        <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border">
+          <div class="font-mono font-bold text-amber-300">1. Real Yield 10Y (DFII10 / TIPS)</div>
+          <p class="mt-1 text-slate-400">Imbal hasil obligasi AS 10 tahun setelah dikurangi ekspektasi inflasi. Karena emas tidak memberikan bunga, <strong>Real Yield naik = Bearish XAUUSD</strong>, dan <strong>Real Yield turun = Bullish XAUUSD</strong>.</p>
+        </div>
+        <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border">
+          <div class="font-mono font-bold text-sky-300">2. Label INVERSI (Initial Claims, Unemployment, VIX)</div>
+          <p class="mt-1 text-slate-400">Pada indikator inversi, angka yang <strong>turun</strong> justru berarti ekonomi AS kuat (Hawkish USD / Bearish Gold), sedangkan angka yang <strong>naik</strong> berarti pelemahan/stres pasar (Dovish / Bullish Gold).</p>
+        </div>
+        <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border">
+          <div class="font-mono font-bold text-emerald-300">3. Skoring Anti-Noise (70% Delta + 30% Tren 3 Periode) &amp; Z-Score</div>
+          <p class="mt-1 text-slate-400">Setiap indikator tidak hanya melihat perubahan 1 bulan terakhir, tetapi juga dibandingkan dengan rata-rata 3 periode sebelumnya agar noise satu rilis tidak menyesatkan. <strong>Z-Score</strong> menunjukkan seberapa ekstrem nilai saat ini dibanding rata-rata 18 periode terakhir (|Z| &gt; 1.5 = ekstrem).</p>
+        </div>
+        <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border">
+          <div class="font-mono font-bold text-rose-300">4. Risk Regime &amp; Safe-Haven Bid (VIX &amp; Credit Spread)</div>
+          <p class="mt-1 text-slate-400">Saat pasar saham panik (VIX &ge; 22) atau stres kredit melebar, investor global memburu emas sebagai pelindung nilai (Safe-Haven). Di kondisi ini, XAUUSD bisa tetap kuat walau DXY sedang menguat.</p>
+        </div>
+        <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border">
+          <div class="font-mono font-bold text-purple-300">5. Detektor Divergensi (Fundamental vs Harga Live)</div>
+          <p class="mt-1 text-slate-400">Membandingkan Skor Komposit Makro dengan perubahan harian harga XAUUSD live. Jika fundamental Bullish kuat tetapi harga sedang koreksi, muncul sinyal <strong>Divergensi Bullish</strong> untuk memantau area support.</p>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script>
     let latestData = null;
     let selectedClusterFilter = 'ALL';
+    let radarChartInstance = null;
+    let historyChartInstance = null;
+    let countdownInterval = null;
+    let indicatorIndexMap = {};
+    let isCompactMode = false;
 
     const CLUSTER_TAGS = [
       { key: 'ALL', label: 'Semua Klaster' },
@@ -377,8 +756,6 @@
     }
 
     function getToneStyle(tone) {
-      // Note: hawkish = USD strong (emerald for USD, rose for Gold)
-      // dovish = USD weak (rose for USD, emerald for Gold)
       if (tone === 'hawkish_strong' || tone === 'hawkish' || tone === 'hawkish_mild') {
         return {
           usdBadge: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60',
@@ -432,6 +809,183 @@
       return `<span class="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${cls}">${escapeHtml(tag)}</span>`;
     }
 
+    function buildSparklineSvg(history, strokeColor) {
+      if (!history || history.length < 2) {
+        return '<span class="text-[10px] font-mono text-slate-600">--</span>';
+      }
+      const vals = history.map(h => h.value);
+      const min = Math.min(...vals);
+      const max = Math.max(...vals);
+      const range = max - min || 1;
+      const w = 68, h = 22, pad = 2;
+      const pts = vals.map((v, idx) => {
+        const x = pad + (idx / (vals.length - 1)) * (w - pad * 2);
+        const y = h - pad - ((v - min) / range) * (h - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      const last = pts.split(' ').pop().split(',');
+      return `
+        <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" class="inline-block overflow-visible">
+          <polyline fill="none" stroke="${strokeColor}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="${pts}" />
+          <circle cx="${last[0]}" cy="${last[1]}" r="2.2" fill="${strokeColor}" />
+        </svg>
+      `;
+    }
+
+    function toggleCompactMode() {
+      isCompactMode = !isCompactMode;
+      document.body.classList.toggle('compact-mode', isCompactMode);
+      document.getElementById('btnCompactToggle').textContent = isCompactMode ? 'Mode: Ringkas' : 'Mode: Detail';
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastNotice');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    async function copyMacroBrief() {
+      if (!latestData) return;
+      const { meta, summary, market_regime, top_drivers, calendar, market_quotes } = latestData;
+      const hawkList = (top_drivers.hawkish || []).map(d => `  • ${d.short_name}: ${d.actual_fmt} (${d.contribution_pts > 0 ? '+' : ''}${d.contribution_pts} pts)`).join('\n') || '  • -';
+      const dovList = (top_drivers.dovish || []).map(d => `  • ${d.short_name}: ${d.actual_fmt} (${d.contribution_pts} pts)`).join('\n') || '  • -';
+      const nextEv = calendar.next_high_impact
+        ? `${calendar.next_high_impact.title} (${calendar.next_high_impact.wib_full})`
+        : 'Tidak ada High-Impact tersisa minggu ini';
+
+      const text = [
+        `📊 MACROPULSE v3.0 — RINGKASAN MAKRO USD & XAUUSD`,
+        `🕒 Sync: ${meta.synced_wib}`,
+        ``,
+        `🎯 Skor Komposit: ${summary.composite_score > 0 ? '+' : ''}${summary.composite_score} (${summary.conviction})`,
+        `🥇 Bias XAUUSD: ${summary.xauusd.bias} (${summary.xauusd.signal})`,
+        `💵 Bias DXY: ${summary.dxy.bias} (${summary.dxy.signal})`,
+        `🛡️ Regime Pasar: ${market_regime.regime}`,
+        market_quotes?.xauusd?.status === 'ok' ? `📈 Live: XAUUSD ${market_quotes.xauusd.price_fmt} (${market_quotes.xauusd.change_pct_fmt}) | DXY ${market_quotes.dxy.price_fmt} | US10Y ${market_quotes.us10y.price_fmt}` : '',
+        ``,
+        `🔥 Top Hawkish Drivers:`,
+        hawkList,
+        `❄️ Top Dovish Drivers:`,
+        dovList,
+        ``,
+        `⏰ Next High-Impact USD: ${nextEv}`,
+      ].filter(Boolean).join('\n');
+
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('Ringkasan makro berhasil disalin ke clipboard!');
+      } catch {
+        showToast('Gagal menyalin otomatis — silakan salin manual.');
+      }
+    }
+
+    function openGlossaryModal() {
+      const m = document.getElementById('glossaryModal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+    function closeGlossaryModal() {
+      const m = document.getElementById('glossaryModal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function openIndicatorModal(seriesId) {
+      const ind = indicatorIndexMap[seriesId];
+      if (!ind) return;
+
+      const ist = getToneStyle(ind.tone);
+      document.getElementById('modalSeriesId').textContent = ind.series_id;
+      document.getElementById('modalFreqBadge').textContent = ind.frequency;
+      const invEl = document.getElementById('modalInvBadge');
+      invEl.classList.toggle('hidden', !ind.is_inverse);
+
+      document.getElementById('modalTitle').textContent = ind.name;
+      document.getElementById('modalActual').textContent = ind.actual_fmt;
+      document.getElementById('modalPrev').textContent = ind.previous_fmt;
+
+      const deltaEl = document.getElementById('modalDelta');
+      deltaEl.textContent = ind.delta_fmt;
+      deltaEl.className = `text-sm font-bold mt-0.5 ${ist.scoreText}`;
+
+      const zStr = ind.z_score !== null && ind.z_score !== undefined ? `Z ${ind.z_score > 0 ? '+' : ''}${ind.z_score}` : 'Z -';
+      document.getElementById('modalTrendZ').textContent = `${ind.trend_3p} • ${zStr}`;
+
+      const contribEl = document.getElementById('modalContrib');
+      const cVal = ind.contribution_pts || 0;
+      contribEl.textContent = `${cVal > 0 ? '+' : ''}${cVal.toFixed(1)} pts`;
+      contribEl.className = `text-sm font-bold mt-0.5 ${cVal > 0 ? 'text-emerald-400' : cVal < 0 ? 'text-rose-400' : 'text-slate-300'}`;
+
+      document.getElementById('modalEducation').textContent = ind.education || ind.description;
+      document.getElementById('modalTargetNote').textContent = ind.target_line !== null && ind.target_line !== undefined
+        ? `Garis Acuan: ${ind.target_line}`
+        : '';
+
+      const modal = document.getElementById('indicatorModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+
+      // Render Chart.js line chart
+      const ctx = document.getElementById('indicatorHistoryChart').getContext('2d');
+      if (historyChartInstance) historyChartInstance.destroy();
+
+      const labels = (ind.history || []).map(p => p.date);
+      const values = (ind.history || []).map(p => p.value);
+      const datasets = [{
+        label: ind.short_name,
+        data: values,
+        borderColor: '#38bdf8',
+        backgroundColor: 'rgba(56, 189, 248, 0.14)',
+        borderWidth: 2.2,
+        pointRadius: 3,
+        pointHoverRadius: 5,
+        pointBackgroundColor: '#38bdf8',
+        fill: true,
+        tension: 0.28,
+      }];
+
+      if (ind.target_line !== null && ind.target_line !== undefined && labels.length) {
+        datasets.push({
+          label: `Acuan (${ind.target_line})`,
+          data: labels.map(() => ind.target_line),
+          borderColor: '#f59e0b',
+          borderWidth: 1.5,
+          borderDash: [5, 5],
+          pointRadius: 0,
+          fill: false,
+        });
+      }
+
+      historyChartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { family: 'JetBrains Mono', size: 11 } } },
+          },
+          scales: {
+            x: {
+              ticks: { color: '#64748b', maxTicksLimit: 6, font: { family: 'JetBrains Mono', size: 10 } },
+              grid: { color: 'rgba(30, 41, 59, 0.5)' },
+            },
+            y: {
+              ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } },
+              grid: { color: 'rgba(30, 41, 59, 0.5)' },
+            },
+          },
+        },
+      });
+    }
+
+    function closeIndicatorModal() {
+      const modal = document.getElementById('indicatorModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
     async function loadMacroData(forceRefresh = false) {
       const btn = document.getElementById('btnForceRefresh');
       const icon = document.getElementById('refreshIcon');
@@ -440,7 +994,7 @@
 
       btn.disabled = true;
       icon.classList.add('animate-spin');
-      btnText.textContent = forceRefresh ? 'Refreshing...' : 'Sinkronisasi...';
+      btnText.textContent = forceRefresh ? 'Refreshing...' : 'Sinkron...';
       errorBanner.classList.add('hidden');
 
       try {
@@ -458,12 +1012,180 @@
       } finally {
         btn.disabled = false;
         icon.classList.remove('animate-spin');
-        btnText.textContent = 'Force Refresh';
+        btnText.textContent = 'Refresh';
       }
     }
 
+    function startCountdown(nextEvent) {
+      if (countdownInterval) clearInterval(countdownInterval);
+      const titleEl = document.getElementById('nextEventTitle');
+      const metaEl = document.getElementById('nextEventMeta');
+      const tagEl = document.getElementById('nextEventClusterTag');
+      const cdEl = document.getElementById('nextEventCountdown');
+
+      if (!nextEvent || !nextEvent.timestamp) {
+        titleEl.textContent = 'Tidak ada jadwal High-Impact USD tersisa minggu ini';
+        metaEl.textContent = 'Pantau pergerakan Real Yield (DFII10), DXY, dan rilis kalender pekan depan.';
+        tagEl.textContent = 'ALL CLEAR';
+        cdEl.textContent = '00:00:00';
+        return;
+      }
+
+      titleEl.textContent = nextEvent.title;
+      tagEl.textContent = nextEvent.cluster_tag;
+      metaEl.textContent = `${nextEvent.wib_full} • Forecast: ${nextEvent.forecast} | Prev: ${nextEvent.previous}`;
+
+      const tick = () => {
+        const diffSec = Math.floor(nextEvent.timestamp - Date.now() / 1000);
+        if (diffSec <= 0) {
+          cdEl.textContent = 'LIVE / RILIS';
+          cdEl.className = 'text-lg sm:text-xl font-mono font-bold text-rose-400 animate-pulse tabular-nums';
+          return;
+        }
+        const days = Math.floor(diffSec / 86400);
+        const hrs = Math.floor((diffSec % 86400) / 3600);
+        const mins = Math.floor((diffSec % 3600) / 60);
+        const secs = diffSec % 60;
+        const pad = n => String(n).padStart(2, '0');
+        cdEl.textContent = days > 0 ? `${days}h ${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+        cdEl.className = 'text-lg sm:text-xl font-mono font-bold text-amber-300 tabular-nums';
+      };
+      tick();
+      countdownInterval = setInterval(tick, 1000);
+    }
+
+    function renderRadarChart(clusters) {
+      const ctx = document.getElementById('clusterRadarChart').getContext('2d');
+      if (radarChartInstance) radarChartInstance.destroy();
+
+      // Normalize -100..+100 to 0..100 (50 = neutral)
+      const norm = v => Math.max(0, Math.min(100, (v + 100) / 2));
+      const dataVals = [
+        norm(clusters.labor.score),
+        norm(clusters.inflation.score),
+        norm(clusters.growth.score),
+        norm(clusters.regime.score),
+      ];
+
+      radarChartInstance = new Chart(ctx, {
+        type: 'radar',
+        data: {
+          labels: ['Tenaga Kerja', 'Inflasi', 'Growth & Yield', 'Risk Regime'],
+          datasets: [
+            {
+              label: 'Kekuatan Klaster',
+              data: dataVals,
+              backgroundColor: 'rgba(56, 189, 248, 0.2)',
+              borderColor: '#38bdf8',
+              borderWidth: 2,
+              pointBackgroundColor: '#fbbf24',
+              pointRadius: 3.5,
+            },
+            {
+              label: 'Netral (50)',
+              data: [50, 50, 50, 50],
+              backgroundColor: 'transparent',
+              borderColor: 'rgba(148, 163, 184, 0.45)',
+              borderWidth: 1,
+              borderDash: [4, 4],
+              pointRadius: 0,
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+          },
+          scales: {
+            r: {
+              min: 0,
+              max: 100,
+              ticks: { display: false, stepSize: 25 },
+              grid: { color: 'rgba(30, 41, 59, 0.85)' },
+              angleLines: { color: 'rgba(30, 41, 59, 0.85)' },
+              pointLabels: { color: '#cbd5e1', font: { family: 'JetBrains Mono', size: 10 } },
+            }
+          }
+        }
+      });
+    }
+
+    function updateSimulator() {
+      if (!latestData) return;
+      const base = latestData.summary.composite_score;
+      const sLabor = Number(document.getElementById('simLabor').value);
+      const sInfl = Number(document.getElementById('simInfl').value);
+      const sYield = Number(document.getElementById('simYield').value);
+      const sRegime = Number(document.getElementById('simRegime').value);
+
+      document.getElementById('simLaborVal').textContent = `${sLabor > 0 ? '+' : ''}${sLabor}`;
+      document.getElementById('simInflVal').textContent = `${sInfl > 0 ? '+' : ''}${sInfl}`;
+      document.getElementById('simYieldVal').textContent = `${sYield > 0 ? '+' : ''}${sYield}`;
+      document.getElementById('simRegimeVal').textContent = `${sRegime > 0 ? '+' : ''}${sRegime}`;
+
+      const delta = (sLabor * 0.30) + (sInfl * 0.35) + (sYield * 0.25) + (sRegime * 0.10);
+      const simScore = Math.max(-100, Math.min(100, base + delta));
+
+      const scoreEl = document.getElementById('simCompositeScore');
+      scoreEl.textContent = `${simScore > 0 ? '+' : ''}${simScore.toFixed(1)}`;
+      document.getElementById('simActualBase').textContent = `${base > 0 ? '+' : ''}${base.toFixed(1)}`;
+      document.getElementById('simDeltaBadge').textContent = `Delta: ${delta > 0 ? '+' : ''}${delta.toFixed(1)}`;
+
+      let goldSig = 'NETRAL / TWO-WAY', usdSig = 'NETRAL / MIXED', tone = 'neutral';
+      if (simScore >= 35) { goldSig = 'STRONG BEARISH XAUUSD'; usdSig = 'STRONG BULLISH USD'; tone = 'hawkish_strong'; }
+      else if (simScore >= 12) { goldSig = 'BEARISH XAUUSD'; usdSig = 'BULLISH USD (Hawkish)'; tone = 'hawkish'; }
+      else if (simScore <= -35) { goldSig = 'STRONG BULLISH XAUUSD'; usdSig = 'STRONG BEARISH USD'; tone = 'dovish_strong'; }
+      else if (simScore <= -12) { goldSig = 'BULLISH XAUUSD'; usdSig = 'BEARISH USD (Dovish)'; tone = 'dovish'; }
+
+      const st = getToneStyle(tone);
+      scoreEl.className = `text-3xl font-mono font-bold tabular-nums ${st.scoreText}`;
+      const gEl = document.getElementById('simGoldSignal');
+      gEl.textContent = goldSig;
+      gEl.className = `font-bold ${st.goldText}`;
+      const uEl = document.getElementById('simUsdSignal');
+      uEl.textContent = usdSig;
+      uEl.className = `font-bold ${st.scoreText}`;
+    }
+
+    function applySimPreset(type) {
+      if (type === 'hot') {
+        document.getElementById('simLabor').value = 35;
+        document.getElementById('simInfl').value = 40;
+        document.getElementById('simYield').value = 30;
+        document.getElementById('simRegime').value = 10;
+      } else if (type === 'dovish') {
+        document.getElementById('simLabor').value = -35;
+        document.getElementById('simInfl').value = -40;
+        document.getElementById('simYield').value = -35;
+        document.getElementById('simRegime').value = -10;
+      } else if (type === 'riskoff') {
+        document.getElementById('simLabor').value = -10;
+        document.getElementById('simInfl').value = 0;
+        document.getElementById('simYield').value = -25;
+        document.getElementById('simRegime').value = -40;
+      }
+      updateSimulator();
+    }
+
+    function resetSimulator() {
+      ['simLabor', 'simInfl', 'simYield', 'simRegime'].forEach(id => {
+        document.getElementById(id).value = 0;
+      });
+      updateSimulator();
+    }
+
     function renderDashboard(data) {
-      const { meta, summary, high_impact_predictions, clusters, calendar } = data;
+      const { meta, market_quotes, divergence, market_regime, top_drivers, summary, high_impact_predictions, clusters, calendar } = data;
+
+      // Index all indicators by series_id for modal access
+      indicatorIndexMap = {};
+      Object.values(clusters).forEach(cl => {
+        (cl.indicators || []).forEach(ind => {
+          indicatorIndexMap[ind.series_id] = ind;
+        });
+      });
 
       // 1. Header Sync & Health
       document.getElementById('syncedWibLabel').textContent = meta.synced_wib;
@@ -481,30 +1203,68 @@
         </span>
       `;
 
-      // 2. Hero Summary Cards
+      // 2. Live Ticker Strip
+      const renderQuote = (q, colorCls) => {
+        if (!q || q.status !== 'ok') {
+          return `<span class="text-slate-500">${escapeHtml(q?.label || '')}: N/A</span>`;
+        }
+        const pctCls = q.change_pct > 0 ? 'text-emerald-400' : q.change_pct < 0 ? 'text-rose-400' : 'text-slate-400';
+        return `
+          <span class="inline-flex items-center gap-1.5">
+            <span class="text-slate-400">${escapeHtml(q.label)}:</span>
+            <span class="font-bold ${colorCls} tabular-nums">${escapeHtml(q.price_fmt)}</span>
+            <span class="${pctCls} tabular-nums">${escapeHtml(q.change_pct_fmt || q.delta_fmt || '')}</span>
+          </span>
+        `;
+      };
+      const ry = market_quotes?.real_yield_10y;
+      document.getElementById('liveTickerStrip').innerHTML = `
+        ${renderQuote(market_quotes?.xauusd, 'text-amber-300')}
+        <span class="text-slate-700">|</span>
+        ${renderQuote(market_quotes?.dxy, 'text-sky-300')}
+        <span class="text-slate-700">|</span>
+        ${renderQuote(market_quotes?.us10y, 'text-slate-200')}
+        <span class="text-slate-700">|</span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="text-slate-400">Real Yield (TIPS):</span>
+          <span class="font-bold text-purple-300 tabular-nums">${escapeHtml(ry?.price_fmt || 'N/A')}</span>
+          <span class="text-slate-400 tabular-nums">(${escapeHtml(ry?.delta_fmt || '-')})</span>
+        </span>
+      `;
+
+      // 3. Countdown & Divergence
+      startCountdown(calendar.next_high_impact);
+
+      const divBadge = document.getElementById('divergenceBadge');
+      divBadge.textContent = divergence.label;
+      if (divergence.status === 'bullish_divergence') {
+        divBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold border bg-emerald-950/70 text-emerald-300 border-emerald-700/70';
+      } else if (divergence.status === 'bearish_divergence') {
+        divBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold border bg-rose-950/70 text-rose-300 border-rose-700/70';
+      } else if (divergence.status === 'aligned') {
+        divBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold border bg-sky-950/70 text-sky-300 border-sky-700/70';
+      } else {
+        divBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold border bg-slate-800 text-slate-300 border-slate-700';
+      }
+      document.getElementById('divergenceDetail').textContent = divergence.detail;
+
+      // 4. Hero Summary Cards + SVG Gauge Needle
       const toneStyle = getToneStyle(summary.tone);
       const score = summary.composite_score;
       const scoreEl = document.getElementById('compositeScoreVal');
       scoreEl.textContent = `${score > 0 ? '+' : ''}${score.toFixed(1)}`;
       scoreEl.className = `text-3xl sm:text-4xl font-mono font-bold tabular-nums leading-none ${toneStyle.scoreText}`;
 
-      const gaugeFill = document.getElementById('compositeGaugeFill');
-      const absWidth = Math.min(50, Math.abs(score) / 2);
-      if (score >= 0) {
-        gaugeFill.style.marginLeft = '50%';
-        gaugeFill.style.width = `${absWidth}%`;
-      } else {
-        gaugeFill.style.marginLeft = `${50 - absWidth}%`;
-        gaugeFill.style.width = `${absWidth}%`;
-      }
-      gaugeFill.style.backgroundColor = toneStyle.barColor;
+      // Map -100..+100 to -88..+88 degrees
+      const angle = Math.max(-88, Math.min(88, (score / 100) * 88));
+      document.getElementById('gaugeNeedleGroup').setAttribute('transform', `rotate(${angle.toFixed(1)} 110 105)`);
 
       document.getElementById('countHawkish').textContent = `${summary.counts.hawkish} Hawkish`;
       document.getElementById('countNeutral').textContent = `${summary.counts.neutral} Netral`;
       document.getElementById('countDovish').textContent = `${summary.counts.dovish} Dovish`;
       document.getElementById('convictionLabel').textContent = summary.conviction;
 
-      // XAUUSD Card
+      // XAUUSD Card & Regime Badge
       const xauBadge = document.getElementById('xauBiasBadge');
       xauBadge.textContent = summary.xauusd.signal;
       xauBadge.className = `px-2.5 py-1 rounded-md text-[11px] font-mono font-bold border ${toneStyle.goldBadge}`;
@@ -512,6 +1272,17 @@
       xauHead.textContent = summary.xauusd.bias;
       xauHead.className = `text-xl sm:text-2xl font-bold tracking-tight ${toneStyle.goldText}`;
       document.getElementById('xauNarrative').textContent = summary.xauusd.narrative;
+
+      const regBadge = document.getElementById('regimeStatusBadge');
+      regBadge.textContent = market_regime.regime;
+      if (market_regime.tone === 'risk_off') {
+        regBadge.className = 'px-2 py-0.5 rounded border bg-rose-950/70 text-rose-300 border-rose-700/70 font-bold';
+      } else if (market_regime.tone === 'caution') {
+        regBadge.className = 'px-2 py-0.5 rounded border bg-amber-950/70 text-amber-300 border-amber-700/70 font-semibold';
+      } else {
+        regBadge.className = 'px-2 py-0.5 rounded border bg-emerald-950/60 text-emerald-300 border-emerald-800/60';
+      }
+      document.getElementById('regimeExplanationBox').textContent = market_regime.summary;
 
       // DXY Card
       const dxyBadge = document.getElementById('dxyBiasBadge');
@@ -521,30 +1292,76 @@
       dxyHead.textContent = summary.dxy.bias;
       dxyHead.className = `text-lg sm:text-xl font-bold tracking-tight ${toneStyle.scoreText}`;
       document.getElementById('dxyNarrative').textContent = summary.dxy.narrative;
+      const calAdj = summary.calendar_adjustment || 0;
+      document.getElementById('calendarAdjLabel').textContent = `${calAdj > 0 ? '+' : ''}${calAdj.toFixed(1)} pts`;
 
-      // 3. High-Impact Early Predictions Grid
+      // 5. Radar Chart & Top Drivers
+      renderRadarChart(clusters);
+
+      const renderDriverItems = (list, isHawk) => {
+        if (!list || !list.length) {
+          return '<div class="text-xs font-mono text-slate-500 py-2">Tidak ada pendorong signifikan.</div>';
+        }
+        return list.map(d => {
+          const barW = Math.min(100, Math.abs(d.contribution_pts) * 8);
+          return `
+            <button onclick="openIndicatorModal('${d.series_id}')" class="w-full text-left p-2.5 rounded-lg bg-terminal-bg hover:bg-slate-900 border border-terminal-border transition-colors cursor-pointer space-y-1.5">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <div class="font-semibold text-slate-100 truncate">
+                  <span class="font-mono text-[10px] text-sky-400 mr-1">${escapeHtml(d.series_id)}</span>
+                  ${escapeHtml(d.short_name)}
+                </div>
+                <span class="font-mono font-bold tabular-nums ${isHawk ? 'text-emerald-400' : 'text-rose-400'}">
+                  ${d.contribution_pts > 0 ? '+' : ''}${d.contribution_pts.toFixed(1)} pts
+                </span>
+              </div>
+              <div class="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                <span>Actual: ${escapeHtml(d.actual_fmt)} (Δ ${escapeHtml(d.delta_fmt)})</span>
+                <span>Skor: ${d.score > 0 ? '+' : ''}${d.score}</span>
+              </div>
+              <div class="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div class="h-full rounded-full ${isHawk ? 'bg-emerald-500' : 'bg-rose-500'}" style="width:${barW}%"></div>
+              </div>
+            </button>
+          `;
+        }).join('');
+      };
+      document.getElementById('topHawkishList').innerHTML = renderDriverItems(top_drivers?.hawkish, true);
+      document.getElementById('topDovishList').innerHTML = renderDriverItems(top_drivers?.dovish, false);
+
+      // 6. High-Impact Predictions + If-Then Playbook
       document.getElementById('highImpactPredictionsGrid').innerHTML = high_impact_predictions.map(pred => {
         const st = getToneStyle(pred.tone);
         const catalystsHtml = (pred.weekly_catalysts && pred.weekly_catalysts.length)
           ? pred.weekly_catalysts.map(c => `<span class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border text-[10px] font-mono text-slate-300">${escapeHtml(c)}</span>`).join('')
           : '<span class="text-[10px] font-mono text-slate-500">Pantau data FRED terbaru</span>';
 
+        const pb = pred.playbook || {};
         return `
-          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border flex flex-col justify-between space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="text-xs font-mono font-semibold text-slate-400">PROYEKSI AWAL</div>
-                <h3 class="text-sm font-bold text-slate-100">${escapeHtml(pred.target)}</h3>
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border flex flex-col justify-between space-y-3">
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="text-[10px] font-mono font-semibold text-slate-400">PROYEKSI AWAL</div>
+                  <h3 class="text-sm font-bold text-slate-100">${escapeHtml(pred.target)}</h3>
+                </div>
+                <span class="px-2 py-0.5 rounded font-mono text-xs font-bold border ${st.usdBadge} tabular-nums">
+                  ${pred.score > 0 ? '+' : ''}${pred.score.toFixed(1)}
+                </span>
               </div>
-              <span class="px-2 py-0.5 rounded font-mono text-xs font-bold border ${st.usdBadge} tabular-nums">
-                ${pred.score > 0 ? '+' : ''}${pred.score.toFixed(1)}
-              </span>
-            </div>
-            <div class="space-y-1">
               <div class="text-xs font-bold ${st.scoreText}">${escapeHtml(pred.direction)}</div>
               <div class="text-[11px] font-mono font-semibold ${st.goldText}">&rarr; ${escapeHtml(pred.gold_impact)}</div>
-              <p class="text-xs text-slate-400 leading-relaxed pt-0.5">${escapeHtml(pred.reason)}</p>
+              <p class="text-xs text-slate-400 leading-relaxed detail-only">${escapeHtml(pred.reason)}</p>
             </div>
+
+            <!-- Playbook If-Then -->
+            <div class="p-2.5 rounded-lg bg-terminal-bg border border-terminal-border/80 space-y-1.5 text-[11px] detail-only">
+              <div class="font-mono text-[10px] font-bold text-sky-300 uppercase">Playbook Skenario (If-Then):</div>
+              <div class="text-slate-300"><span class="text-emerald-400 font-mono font-bold">BEAT:</span> ${escapeHtml(pb.beat)}</div>
+              <div class="text-slate-400"><span class="text-amber-300 font-mono font-bold">IN-LINE:</span> ${escapeHtml(pb.inline)}</div>
+              <div class="text-slate-300"><span class="text-rose-400 font-mono font-bold">MISS:</span> ${escapeHtml(pb.miss)}</div>
+            </div>
+
             <div class="pt-2 border-t border-terminal-border/80 space-y-1">
               <div class="text-[10px] font-mono text-slate-500 uppercase">Katalis Minggu Ini:</div>
               <div class="flex flex-wrap gap-1">${catalystsHtml}</div>
@@ -553,39 +1370,42 @@
         `;
       }).join('');
 
-      // 4. Radar 3 Clusters Overview
-      const clusterArr = [clusters.labor, clusters.inflation, clusters.growth];
+      // 7. Update Simulator with base score
+      updateSimulator();
+
+      // 8. Radar 4 Clusters Overview
+      const clusterArr = [clusters.labor, clusters.inflation, clusters.growth, clusters.regime];
       document.getElementById('clusterOverviewGrid').innerHTML = clusterArr.map(cl => {
         const st = getToneStyle(cl.tone);
         const absW = Math.min(50, Math.abs(cl.score) / 2);
         const ml = cl.score >= 0 ? 50 : (50 - absW);
         return `
-          <div class="bg-terminal-surface border border-terminal-border rounded-xl p-4 space-y-3">
+          <div class="bg-terminal-surface border border-terminal-border rounded-xl p-4 space-y-2.5">
             <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="text-[11px] font-mono text-slate-400">${escapeHtml(cl.target_news)} &bull; Bobot ${cl.weight_pct}%</div>
-                <h3 class="text-sm font-bold text-slate-100 mt-0.5">${escapeHtml(cl.title)}</h3>
+              <div class="min-w-0">
+                <div class="text-[10px] font-mono text-slate-400 truncate">${escapeHtml(cl.target_news)} &bull; ${cl.weight_pct}%</div>
+                <h3 class="text-xs sm:text-sm font-bold text-slate-100 mt-0.5 truncate">${escapeHtml(cl.title)}</h3>
               </div>
-              <div class="text-right font-mono">
-                <div class="text-xl font-bold tabular-nums ${st.scoreText}">
+              <div class="text-right font-mono shrink-0">
+                <div class="text-lg font-bold tabular-nums ${st.scoreText}">
                   ${cl.score > 0 ? '+' : ''}${cl.score.toFixed(1)}
                 </div>
                 <div class="text-[10px] text-slate-500">${cl.ok_series}/${cl.total_series} Seri</div>
               </div>
             </div>
-            <div class="relative h-2.5 w-full rounded-full bg-terminal-bg border border-terminal-border overflow-hidden">
+            <div class="relative h-2 w-full rounded-full bg-terminal-bg border border-terminal-border overflow-hidden">
               <div class="absolute left-1/2 top-0 bottom-0 w-0.5 bg-slate-500 z-10"></div>
               <div class="h-full transition-all duration-500" style="margin-left:${ml}%; width:${absW}%; background-color:${st.barColor};"></div>
             </div>
-            <div class="flex items-center justify-between text-[11px] font-mono">
-              <span class="${st.goldText} font-semibold">${escapeHtml(cl.gold_signal)}</span>
-              <span class="text-slate-400">${cl.hawkish_count}H / ${cl.neutral_count}N / ${cl.dovish_count}D</span>
+            <div class="flex items-center justify-between text-[10px] font-mono">
+              <span class="${st.goldText} font-semibold truncate">${escapeHtml(cl.gold_signal)}</span>
+              <span class="text-slate-400 shrink-0">${cl.hawkish_count}H/${cl.neutral_count}N/${cl.dovish_count}D</span>
             </div>
           </div>
         `;
       }).join('');
 
-      // 5. Detailed 16 FRED Indicators by Cluster
+      // 9. Detailed 20 FRED Indicators by Cluster (with Sparkline, 3P Trend, Z-Score & Clickable Chart Modal)
       document.getElementById('fredClustersDetail').innerHTML = clusterArr.map(cl => {
         const st = getToneStyle(cl.tone);
         const rowsHtml = cl.indicators.map(ind => {
@@ -596,18 +1416,27 @@
           const deltaColor = ind.delta === null
             ? 'text-slate-500'
             : (ind.score >= 12 ? 'text-emerald-400' : ind.score <= -12 ? 'text-rose-400' : 'text-slate-300');
+          const spark = buildSparklineSvg(ind.history, ist.barColor);
+          const zBadge = (ind.z_score !== null && ind.z_score !== undefined)
+            ? `<span class="text-[10px] font-mono ${Math.abs(ind.z_score) >= 1.5 ? 'text-amber-300 font-bold' : 'text-slate-500'}">Z:${ind.z_score > 0 ? '+' : ''}${ind.z_score}</span>`
+            : '';
 
           return `
-            <tr class="hover:bg-terminal-panel/70 transition-colors">
+            <tr onclick="openIndicatorModal('${ind.series_id}')" class="hover:bg-terminal-panel/80 transition-colors cursor-pointer group">
               <td class="py-2.5 px-3">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border font-mono text-[11px] font-bold text-sky-300">
+                  <span class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border font-mono text-[11px] font-bold text-sky-300 group-hover:border-sky-500/60">
                     ${escapeHtml(ind.series_id)}
                   </span>
-                  <span class="font-semibold text-slate-100">${escapeHtml(ind.name)}</span>
+                  <span class="font-semibold text-slate-100 group-hover:text-sky-200">${escapeHtml(ind.name)}</span>
                   ${invBadge}
+                  <span class="text-[10px] font-mono text-sky-400/70 opacity-70 group-hover:opacity-100">📈 Chart</span>
                 </div>
-                <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(ind.description)}</div>
+                <div class="text-[11px] text-slate-500 mt-0.5 detail-only">${escapeHtml(ind.description)}</div>
+              </td>
+              <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                <div>${spark}</div>
+                <div class="text-[10px] font-mono text-slate-400">${escapeHtml(ind.trend_3p)} ${zBadge}</div>
               </td>
               <td class="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
                 <div>${escapeHtml(ind.date)}</div>
@@ -652,7 +1481,8 @@
               <table class="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr class="border-b border-terminal-border text-slate-400 font-mono text-[11px] uppercase bg-terminal-bg/40">
-                    <th class="py-2.5 px-3 min-w-[270px]">Seri FRED &amp; Indikator</th>
+                    <th class="py-2.5 px-3 min-w-[260px]">Seri FRED &amp; Indikator (Klik untuk Grafik)</th>
+                    <th class="py-2.5 px-3 text-center whitespace-nowrap">Tren 18P / Z</th>
                     <th class="py-2.5 px-3 whitespace-nowrap">Tgl Rilis</th>
                     <th class="py-2.5 px-3 text-right whitespace-nowrap">Actual</th>
                     <th class="py-2.5 px-3 text-right whitespace-nowrap">Previous</th>
@@ -670,7 +1500,7 @@
         `;
       }).join('');
 
-      // 6. Calendar Metadata & Filters
+      // 10. Calendar Metadata & Filters
       document.getElementById('calendarTotalBadge').textContent = `${calendar.total_usd_events} Event USD`;
       const ic = calendar.impact_counts || {};
       document.getElementById('impactSummaryPills').innerHTML = `
@@ -795,7 +1625,13 @@
       }).join('');
     }
 
-    // Auto-load immediately on open
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        closeIndicatorModal();
+        closeGlossaryModal();
+      }
+    });
+
     document.addEventListener('DOMContentLoaded', () => {
       loadMacroData(false);
     });
