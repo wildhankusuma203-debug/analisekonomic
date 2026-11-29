@@ -89,61 +89,65 @@ async def ingest_market_prices_yahoo(
         "User-Agent": "Mozilla/5.0 (compatible; MacroPulse/5.0; +https://analisekonomic.vercel.app)",
         "Accept": "application/json",
     }
-    timeout = httpx.Timeout(10.0, connect=4.0)
+    timeout = httpx.Timeout(8.0, connect=4.0)
     summary: Dict[str, Any] = {"ingested_bars": 0, "instruments": {}}
+    batch_rows: List[Any] = []
+
+    async def _fetch_y(client: Any, item: Dict[str, Any]) -> None:
+        inst = item["instrument"]
+        sym = item["symbol"]
+        try:
+            url = YAHOO_CHART_URL.format(symbol=sym)
+            resp = await client.get(url, params={"range": range_str, "interval": interval})
+            resp.raise_for_status()
+            payload = resp.json()
+            result = (payload.get("chart") or {}).get("result") or []
+            if not result:
+                summary["instruments"][inst] = {"status": "empty", "bars": 0}
+                return
+            res0 = result[0]
+            timestamps = res0.get("timestamp") or []
+            quote = ((res0.get("indicators") or {}).get("quote") or [{}])[0]
+            opens = quote.get("open") or []
+            highs = quote.get("high") or []
+            lows = quote.get("low") or []
+            closes = quote.get("close") or []
+
+            count = 0
+            for idx, ts in enumerate(timestamps):
+                c = closes[idx] if idx < len(closes) else None
+                if c is None:
+                    continue
+                bar_date = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
+                o = opens[idx] if idx < len(opens) and opens[idx] is not None else c
+                h = highs[idx] if idx < len(highs) and highs[idx] is not None else c
+                l = lows[idx] if idx < len(lows) and lows[idx] is not None else c
+                batch_rows.append((inst, interval, bar_date, float(o), float(h), float(l), float(c), f"YAHOO:{sym}"))
+                count += 1
+
+            summary["ingested_bars"] += count
+            summary["instruments"][inst] = {"status": "ok", "bars": count, "symbol": sym}
+        except Exception as exc:
+            summary["instruments"][inst] = {"status": "error", "error_type": type(exc).__name__, "bars": 0}
 
     async with httpx.AsyncClient(timeout=timeout, headers=headers, follow_redirects=True) as client:
-        for item in yahoo_items:
-            inst = item["instrument"]
-            sym = item["symbol"]
-            try:
-                url = YAHOO_CHART_URL.format(symbol=sym)
-                resp = await client.get(url, params={"range": range_str, "interval": interval})
-                resp.raise_for_status()
-                payload = resp.json()
-                result = (payload.get("chart") or {}).get("result") or []
-                if not result:
-                    summary["instruments"][inst] = {"status": "empty", "bars": 0}
-                    continue
-                res0 = result[0]
-                timestamps = res0.get("timestamp") or []
-                quote = ((res0.get("indicators") or {}).get("quote") or [{}])[0]
-                opens = quote.get("open") or []
-                highs = quote.get("high") or []
-                lows = quote.get("low") or []
-                closes = quote.get("close") or []
+        await asyncio.gather(*[_fetch_y(client, item) for item in yahoo_items])
 
-                count = 0
-                for idx, ts in enumerate(timestamps):
-                    c = closes[idx] if idx < len(closes) else None
-                    if c is None:
-                        continue
-                    bar_date = datetime.fromtimestamp(int(ts), tz=timezone.utc).strftime("%Y-%m-%d")
-                    o = opens[idx] if idx < len(opens) and opens[idx] is not None else c
-                    h = highs[idx] if idx < len(highs) and highs[idx] is not None else c
-                    l = lows[idx] if idx < len(lows) and lows[idx] is not None else c
-
-                    db.execute(
-                        """
-                        INSERT INTO historical_market_prices (
-                            instrument, timeframe, bar_timestamp,
-                            open_price, high_price, low_price, close_price, source_id
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(instrument, timeframe, bar_timestamp, source_id) DO UPDATE SET
-                            open_price = excluded.open_price,
-                            high_price = excluded.high_price,
-                            low_price = excluded.low_price,
-                            close_price = excluded.close_price
-                        """,
-                        (inst, interval, bar_date, float(o), float(h), float(l), float(c), f"YAHOO:{sym}"),
-                    )
-                    count += 1
-
-                summary["ingested_bars"] += count
-                summary["instruments"][inst] = {"status": "ok", "bars": count, "symbol": sym}
-            except Exception as exc:
-                summary["instruments"][inst] = {"status": "error", "error_type": type(exc).__name__, "bars": 0}
-            await asyncio.sleep(0.1)
+    if batch_rows:
+        db.execute_many(
+            """
+            INSERT INTO historical_market_prices (
+                instrument, timeframe, bar_timestamp,
+                open_price, high_price, low_price, close_price, source_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(instrument, timeframe, bar_timestamp, source_id) DO UPDATE SET
+                open_price = excluded.open_price,
+                high_price = excluded.high_price,
+                low_price = excluded.low_price,
+                close_price = excluded.close_price
+            """,
+            batch_rows,
+        )
 
     return summary
 
@@ -163,49 +167,54 @@ async def ingest_market_prices_fred(
     import httpx  # Lazy import
 
     fred_items = [m for m in MARKET_INSTRUMENTS_CATALOG if m["source"] == "FRED"]
-    timeout = httpx.Timeout(10.0, connect=4.0)
+    timeout = httpx.Timeout(8.0, connect=4.0)
     summary: Dict[str, Any] = {"ingested_bars": 0, "instruments": {}}
+    batch_rows: List[Any] = []
+
+    async def _fetch_f(client: Any, item: Dict[str, Any]) -> None:
+        inst = item["instrument"]
+        sid = item["symbol"]
+        try:
+            resp = await client.get(
+                FRED_BASE_URL,
+                params={
+                    "series_id": sid,
+                    "api_key": fred_api_key,
+                    "file_type": "json",
+                    "observation_start": observation_start,
+                    "sort_order": "asc",
+                },
+            )
+            resp.raise_for_status()
+            obs_list = resp.json().get("observations") or []
+            count = 0
+            for obs in obs_list:
+                val_s = obs.get("value", ".")
+                if val_s in (".", "", None):
+                    continue
+                v = float(val_s)
+                d = obs["date"]
+                batch_rows.append((inst, d, v, v, v, v, f"FRED:{sid}"))
+                count += 1
+            summary["ingested_bars"] += count
+            summary["instruments"][inst] = {"status": "ok", "bars": count, "series_id": sid}
+        except Exception as exc:
+            summary["instruments"][inst] = {"status": "error", "error_type": type(exc).__name__, "bars": 0}
 
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        for item in fred_items:
-            inst = item["instrument"]
-            sid = item["symbol"]
-            try:
-                resp = await client.get(
-                    FRED_BASE_URL,
-                    params={
-                        "series_id": sid,
-                        "api_key": fred_api_key,
-                        "file_type": "json",
-                        "observation_start": observation_start,
-                        "sort_order": "asc",
-                    },
-                )
-                resp.raise_for_status()
-                obs_list = resp.json().get("observations") or []
-                count = 0
-                for obs in obs_list:
-                    val_s = obs.get("value", ".")
-                    if val_s in (".", "", None):
-                        continue
-                    v = float(val_s)
-                    d = obs["date"]
-                    db.execute(
-                        """
-                        INSERT INTO historical_market_prices (
-                            instrument, timeframe, bar_timestamp,
-                            open_price, high_price, low_price, close_price, source_id
-                        ) VALUES (?, '1d', ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT(instrument, timeframe, bar_timestamp, source_id) DO UPDATE SET
-                            close_price = excluded.close_price
-                        """,
-                        (inst, d, v, v, v, v, f"FRED:{sid}"),
-                    )
-                    count += 1
-                summary["ingested_bars"] += count
-                summary["instruments"][inst] = {"status": "ok", "bars": count, "series_id": sid}
-            except Exception as exc:
-                summary["instruments"][inst] = {"status": "error", "error_type": type(exc).__name__, "bars": 0}
-            await asyncio.sleep(0.1)
+        await asyncio.gather(*[_fetch_f(client, item) for item in fred_items])
+
+    if batch_rows:
+        db.execute_many(
+            """
+            INSERT INTO historical_market_prices (
+                instrument, timeframe, bar_timestamp,
+                open_price, high_price, low_price, close_price, source_id
+            ) VALUES (?, '1d', ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(instrument, timeframe, bar_timestamp, source_id) DO UPDATE SET
+                close_price = excluded.close_price
+            """,
+            batch_rows,
+        )
 
     return summary

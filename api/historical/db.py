@@ -145,6 +145,18 @@ class HistoricalDB:
             cur.close()
             return rc
 
+    def execute_many(self, sql: str, params_list: Sequence[Sequence[Any]]) -> int:
+        if not params_list:
+            return 0
+        self.init_schema()
+        q = self._translate_query(sql)
+        with self.connect() as conn:
+            cur = conn.cursor()
+            cur.executemany(q, params_list)
+            rc = cur.rowcount
+            cur.close()
+            return rc
+
     def query_all(self, sql: str, params: Sequence[Any] = ()) -> List[Dict[str, Any]]:
         self.init_schema()
         q = self._translate_query(sql)

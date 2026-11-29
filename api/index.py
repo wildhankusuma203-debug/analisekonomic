@@ -2840,10 +2840,65 @@ except ImportError:
     )
 
 
+_HIST_BOOTSTRAP_LOCK = asyncio.Lock()
+_MARKET_BOOTSTRAP_LOCK = asyncio.Lock()
+
+
+async def _ensure_historical_bootstrapped(db: Any) -> None:
+    """
+    Fast parallel auto-bootstrap for ephemeral serverless environments (e.g. Vercel /tmp SQLite):
+    If `economic_events` has < 12 rows and FRED_API_KEY is configured, automatically pulls
+    4 years of real official FRED target events + supporting indicators concurrently (~2-3s).
+    """
+    row = db.query_one("SELECT COUNT(*) AS c FROM economic_events")
+    if row and int(row.get("c") or 0) >= 12:
+        return
+    api_key = os.getenv("FRED_API_KEY", "").strip()
+    if not api_key:
+        return
+    async with _HIST_BOOTSTRAP_LOCK:
+        row2 = db.query_one("SELECT COUNT(*) AS c FROM economic_events")
+        if row2 and int(row2.get("c") or 0) >= 12:
+            return
+        try:
+            start_4y = (datetime.now(timezone.utc) - timedelta(days=1460)).strftime("%Y-%m-%d")
+            await asyncio.gather(
+                ingest_fred_target_events(db, api_key, observation_start=start_4y, include_vintages=False),
+                ingest_fred_supporting_indicators(db, api_key, observation_start=start_4y, include_vintages=False),
+            )
+        except Exception:
+            pass
+
+
+async def _ensure_market_prices_bootstrapped(db: Any) -> None:
+    """
+    Fast parallel auto-bootstrap for Stage 5 Market Reaction Event Study:
+    If `historical_market_prices` has < 100 bars, automatically pulls 3 years of official daily
+    bars from Yahoo Finance (DXY, GC=F, EURUSD, USDJPY) + FRED (US02Y, US10Y) concurrently.
+    """
+    row = db.query_one("SELECT COUNT(*) AS c FROM historical_market_prices")
+    if row and int(row.get("c") or 0) >= 100:
+        return
+    async with _MARKET_BOOTSTRAP_LOCK:
+        row2 = db.query_one("SELECT COUNT(*) AS c FROM historical_market_prices")
+        if row2 and int(row2.get("c") or 0) >= 100:
+            return
+        try:
+            api_key = os.getenv("FRED_API_KEY", "").strip()
+            start_3y = (datetime.now(timezone.utc) - timedelta(days=1095)).strftime("%Y-%m-%d")
+            await asyncio.gather(
+                ingest_market_prices_yahoo(db, range_str="3y", interval="1d"),
+                ingest_market_prices_fred(db, api_key, observation_start=start_3y),
+            )
+        except Exception:
+            pass
+
+
 @app.get("/api/historical/status")
 @app.get("/historical/status")
 async def historical_status_endpoint() -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return get_historical_status(db)
 
 
@@ -2856,6 +2911,7 @@ async def historical_events_endpoint(
     limit: int = Query(default=60, ge=1, le=250),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return list_historical_events(db, category=category, year=year, month=month, limit=limit)
 
 
@@ -2863,6 +2919,7 @@ async def historical_events_endpoint(
 @app.get("/historical/event/{event_key:path}")
 async def historical_event_detail_endpoint(event_key: str) -> Any:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     case = get_event_case_study(db, event_key)
     if case is None:
         return JSONResponse(
@@ -2879,6 +2936,7 @@ async def historical_quality_endpoint(
     limit: int = Query(default=80, ge=1, le=300),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return get_quality_logs(db, check_type=check_type, limit=limit)
 
 
@@ -2891,7 +2949,7 @@ async def historical_sync_endpoint(
     """
     Guarded lightweight sync for Stage 1 Historical DB:
     - mode=calendar: captures current FairEconomy weekly USD events & consensus snapshots.
-    - mode=fred_recent: ingests recent 24-month FRED target events + indicators (kept fast for Vercel).
+    - mode=fred_recent: ingests recent 4-year FRED target events + indicators in parallel.
       For full 5-10 year vintage backfill, run offline CLI: python3 scripts/ingest_history.py
     """
     if not _can_force_refresh(f"hist-sync:{mode}", True, token):
@@ -2909,9 +2967,11 @@ async def historical_sync_endpoint(
     fred_res = None
     if mode == "fred_recent":
         api_key = os.getenv("FRED_API_KEY", "").strip()
-        start_2y = (datetime.now(timezone.utc) - timedelta(days=730)).strftime("%Y-%m-%d")
-        ev_res = await ingest_fred_target_events(db, api_key, observation_start=start_2y, include_vintages=True)
-        ind_res = await ingest_fred_supporting_indicators(db, api_key, observation_start=start_2y, include_vintages=False)
+        start_4y = (datetime.now(timezone.utc) - timedelta(days=1460)).strftime("%Y-%m-%d")
+        ev_res, ind_res = await asyncio.gather(
+            ingest_fred_target_events(db, api_key, observation_start=start_4y, include_vintages=False),
+            ingest_fred_supporting_indicators(db, api_key, observation_start=start_4y, include_vintages=False),
+        )
         fred_res = {"target_events": ev_res, "supporting_indicators": ind_res}
 
     return {
@@ -2944,6 +3004,7 @@ async def backtesting_run_endpoint(
     save: bool = Query(default=False),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return run_walk_forward_backtest(
         db,
         target_metric=target_metric,
@@ -2967,6 +3028,7 @@ async def backtesting_contribution_endpoint(
     target_metric: str = Query(default="PAYEMS_MOM"),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return analyze_indicator_contributions(db, target_metric=target_metric)
 
 
@@ -2989,6 +3051,7 @@ async def prediction_run_endpoint(
     save: bool = Query(default=False),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return generate_event_prediction(
         db,
         target_metric=target_metric,
@@ -3026,6 +3089,7 @@ async def fomc_analysis_endpoint(
     as_of_date: Optional[str] = Query(default=None),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return analyze_fomc_policy(db, as_of_date=as_of_date)
 
 
@@ -3052,6 +3116,7 @@ async def gdp_nowcast_endpoint(
     save: bool = Query(default=False),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await _ensure_historical_bootstrapped(db)
     return generate_gdp_nowcast(
         db,
         consensus_override=consensus,
@@ -3078,6 +3143,10 @@ async def market_reaction_study_endpoint(
     surprise_delta: Optional[float] = Query(default=None),
 ) -> Dict[str, Any]:
     db = get_historical_db()
+    await asyncio.gather(
+        _ensure_historical_bootstrapped(db),
+        _ensure_market_prices_bootstrapped(db),
+    )
     return run_market_reaction_study(
         db,
         target_metric=target_metric,
@@ -3097,9 +3166,11 @@ async def market_reaction_sync_endpoint(
         )
     db = get_historical_db()
     api_key = os.getenv("FRED_API_KEY", "").strip()
-    start_2y = (datetime.now(timezone.utc) - timedelta(days=730)).strftime("%Y-%m-%d")
-    yahoo_res = await ingest_market_prices_yahoo(db, range_str="2y", interval="1d")
-    fred_res = await ingest_market_prices_fred(db, api_key, observation_start=start_2y)
+    start_3y = (datetime.now(timezone.utc) - timedelta(days=1095)).strftime("%Y-%m-%d")
+    yahoo_res, fred_res = await asyncio.gather(
+        ingest_market_prices_yahoo(db, range_str="3y", interval="1d"),
+        ingest_market_prices_fred(db, api_key, observation_start=start_3y),
+    )
     return {
         "status": "ok",
         "yahoo": yahoo_res,
