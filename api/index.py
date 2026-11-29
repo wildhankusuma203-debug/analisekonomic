@@ -955,6 +955,7 @@ def build_high_impact_predictions(
 
 
 @app.get("/api/health")
+@app.get("/health")
 async def health_check() -> Dict[str, Any]:
     return {
         "status": "ok",
@@ -965,6 +966,7 @@ async def health_check() -> Dict[str, Any]:
 
 
 @app.get("/api/macro-data")
+@app.get("/macro-data")
 async def get_macro_data(
     response: Response,
     refresh: bool = Query(default=False, description="Set true untuk bypass CDN cache"),
@@ -1150,6 +1152,19 @@ async def get_macro_data(
         content=payload,
         headers={"Cache-Control": cache_header},
     )
+
+
+@app.get("/api/index.py")
+@app.get("/api/index")
+@app.get("/api")
+async def vercel_rewrite_dispatch(
+    response: Response,
+    route: str = Query(default="macro-data"),
+    refresh: bool = Query(default=False),
+) -> Any:
+    if route == "health":
+        return await health_check()
+    return await get_macro_data(response=response, refresh=refresh)
 
 
 # Local development fallback: serve public/index.html at root when running via uvicorn
