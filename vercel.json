@@ -6,6 +6,11 @@
     { "source": "/api/nfp-predictor", "destination": "/api/index.py?route=nfp-predictor" },
     { "source": "/api/cpi-predictor", "destination": "/api/index.py?route=cpi-predictor" },
     { "source": "/api/fomc-gdp-predictor", "destination": "/api/index.py?route=fomc-gdp-predictor" },
+    { "source": "/api/historical/status", "destination": "/api/index.py?route=historical/status" },
+    { "source": "/api/historical/events", "destination": "/api/index.py?route=historical/events" },
+    { "source": "/api/historical/event/(.*)", "destination": "/api/index.py?route=historical/event/$1" },
+    { "source": "/api/historical/quality", "destination": "/api/index.py?route=historical/quality" },
+    { "source": "/api/historical/sync", "destination": "/api/index.py?route=historical/sync" },
     { "source": "/api/(.*)", "destination": "/api/index.py?route=$1" }
   ]
 }

@@ -2809,6 +2809,120 @@ async def get_fomc_gdp_predictor(
     return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
 
 
+# =====================================================================
+# STAGE 1 — HISTORICAL ANALYSIS API ENDPOINTS (READ-ONLY + GUARDED SYNC)
+# =====================================================================
+try:
+    from api.historical.collector import (
+        capture_calendar_snapshot,
+        ingest_fred_supporting_indicators,
+        ingest_fred_target_events,
+    )
+    from api.historical.db import get_historical_db
+    from api.historical.service import (
+        get_event_case_study,
+        get_historical_status,
+        get_quality_logs,
+        list_historical_events,
+    )
+except ImportError:
+    from historical.collector import (
+        capture_calendar_snapshot,
+        ingest_fred_supporting_indicators,
+        ingest_fred_target_events,
+    )
+    from historical.db import get_historical_db
+    from historical.service import (
+        get_event_case_study,
+        get_historical_status,
+        get_quality_logs,
+        list_historical_events,
+    )
+
+
+@app.get("/api/historical/status")
+@app.get("/historical/status")
+async def historical_status_endpoint() -> Dict[str, Any]:
+    db = get_historical_db()
+    return get_historical_status(db)
+
+
+@app.get("/api/historical/events")
+@app.get("/historical/events")
+async def historical_events_endpoint(
+    category: Optional[str] = Query(default="ALL"),
+    year: Optional[str] = Query(default=None),
+    month: Optional[str] = Query(default=None),
+    limit: int = Query(default=60, ge=1, le=250),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return list_historical_events(db, category=category, year=year, month=month, limit=limit)
+
+
+@app.get("/api/historical/event/{event_key:path}")
+@app.get("/historical/event/{event_key:path}")
+async def historical_event_detail_endpoint(event_key: str) -> Any:
+    db = get_historical_db()
+    case = get_event_case_study(db, event_key)
+    if case is None:
+        return JSONResponse(
+            status_code=404,
+            content={"detail": f"Event historis '{event_key}' tidak ditemukan di database."},
+        )
+    return case
+
+
+@app.get("/api/historical/quality")
+@app.get("/historical/quality")
+async def historical_quality_endpoint(
+    check_type: Optional[str] = Query(default="ALL"),
+    limit: int = Query(default=80, ge=1, le=300),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return get_quality_logs(db, check_type=check_type, limit=limit)
+
+
+@app.get("/api/historical/sync")
+@app.get("/historical/sync")
+async def historical_sync_endpoint(
+    mode: str = Query(default="calendar", description="calendar | fred_recent"),
+    token: Optional[str] = Query(default=None),
+) -> Any:
+    """
+    Guarded lightweight sync for Stage 1 Historical DB:
+    - mode=calendar: captures current FairEconomy weekly USD events & consensus snapshots.
+    - mode=fred_recent: ingests recent 24-month FRED target events + indicators (kept fast for Vercel).
+      For full 5-10 year vintage backfill, run offline CLI: python3 scripts/ingest_history.py
+    """
+    if not _can_force_refresh(f"hist-sync:{mode}", True, token):
+        return JSONResponse(
+            status_code=429,
+            content={"status": "rate_limited", "detail": "Sync dibatasi cooldown 30 detik atau memerlukan REFRESH_TOKEN yang valid."},
+        )
+
+    db = get_historical_db()
+    timeout = httpx.Timeout(8.0, connect=4.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        cal_data = await fetch_faireconomy_usd(client, refresh=True)
+
+    cal_res = capture_calendar_snapshot(db, cal_data.get("events", []))
+    fred_res = None
+    if mode == "fred_recent":
+        api_key = os.getenv("FRED_API_KEY", "").strip()
+        start_2y = (datetime.now(timezone.utc) - timedelta(days=730)).strftime("%Y-%m-%d")
+        ev_res = await ingest_fred_target_events(db, api_key, observation_start=start_2y, include_vintages=True)
+        ind_res = await ingest_fred_supporting_indicators(db, api_key, observation_start=start_2y, include_vintages=False)
+        fred_res = {"target_events": ev_res, "supporting_indicators": ind_res}
+
+    return {
+        "status": "ok",
+        "mode": mode,
+        "calendar_snapshot": cal_res,
+        "fred_recent": fred_res,
+        "database_status": get_historical_status(db)["table_counts"],
+    }
+
+
 @app.get("/api/index.py")
 @app.get("/api/index")
 @app.get("/api")
@@ -2817,6 +2931,12 @@ async def vercel_rewrite_dispatch(
     route: str = Query(default="macro-data"),
     refresh: bool = Query(default=False),
     token: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default="ALL"),
+    year: Optional[str] = Query(default=None),
+    month: Optional[str] = Query(default=None),
+    limit: int = Query(default=60),
+    check_type: Optional[str] = Query(default="ALL"),
+    mode: str = Query(default="calendar"),
 ) -> Any:
     if route == "health":
         return await health_check()
@@ -2826,6 +2946,17 @@ async def vercel_rewrite_dispatch(
         return await get_cpi_predictor(response=response, refresh=refresh, token=token)
     if route == "fomc-gdp-predictor":
         return await get_fomc_gdp_predictor(response=response, refresh=refresh, token=token)
+    if route == "historical/status":
+        return await historical_status_endpoint()
+    if route == "historical/events":
+        return await historical_events_endpoint(category=category, year=year, month=month, limit=limit)
+    if route.startswith("historical/event/"):
+        ev_key = route[len("historical/event/"):]
+        return await historical_event_detail_endpoint(ev_key)
+    if route == "historical/quality":
+        return await historical_quality_endpoint(check_type=check_type, limit=limit)
+    if route == "historical/sync":
+        return await historical_sync_endpoint(mode=mode, token=token)
     return await get_macro_data(response=response, refresh=refresh, token=token)
 
 

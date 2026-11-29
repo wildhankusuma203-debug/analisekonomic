@@ -181,6 +181,9 @@
         <button id="nav-calendar" onclick="switchMenuTab('calendar')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
           📅 Kalender USD
         </button>
+        <button id="nav-historical" onclick="switchMenuTab('historical')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-emerald-500/60">
+          📜 Historical Analysis <span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">Tahap 1</span>
+        </button>
         <button id="nav-simulator" onclick="switchMenuTab('simulator')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
           🎛️ Simulator
         </button>
@@ -824,6 +827,165 @@
       </div>
     </section>
     </div> <!-- END #tab-calendar -->
+
+    <!-- ================================================================ -->
+    <!-- MENU TAB 8: STAGE 1 — HISTORICAL ANALYSIS & EVENT DATABASE       -->
+    <!-- ================================================================ -->
+    <div id="tab-historical" class="tab-panel hidden space-y-5">
+      <!-- DB Status & Sync Controls -->
+      <section class="bg-terminal-surface border border-emerald-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-terminal-border">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                TAHAP 1 • HISTORICAL EVENT DATABASE &amp; ANTI-LEAKAGE AUDIT
+              </span>
+              <span id="histDbModeBadge" class="px-2 py-0.5 rounded text-[10px] font-mono bg-terminal-panel text-slate-300 border border-terminal-border">
+                Memuat status DB...
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-100">
+              Historical Macro Analysis &amp; Point-in-Time Case Study
+            </h2>
+            <p id="histDbNote" class="text-xs text-slate-400 max-w-3xl">
+              Memisahkan secara ketat <strong>Reference Period</strong> vs <strong>Release Date</strong>, mencatat rilis pertama vs revisi, dan hanya menampilkan indikator yang dipublikasikan sebelum tanggal rilis event.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono shrink-0">
+            <button onclick="syncHistoricalDb('calendar')" id="btnSyncCal" class="px-3 py-1.5 rounded-lg bg-terminal-panel hover:bg-slate-800 border border-terminal-border text-sky-300 cursor-pointer">
+              Sync Kalender USD
+            </button>
+            <button onclick="syncHistoricalDb('fred_recent')" id="btnSyncFred" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold cursor-pointer">
+              Sync FRED (24 Bln)
+            </button>
+          </div>
+        </div>
+
+        <!-- Table Counts & Coverage Strip -->
+        <div id="histCountsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono text-xs">
+          <div class="h-16 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-16 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-16 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-16 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-16 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-16 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+        </div>
+
+        <!-- Coverage per Category -->
+        <div id="histCoverageBox" class="text-xs font-mono text-slate-400"></div>
+      </section>
+
+      <!-- Historical Events Filter & Table -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-100">Arsip Event Ekonomi Historis (Klik Event untuk Case Study Point-in-Time)</h3>
+            <p class="text-xs text-slate-400">Identitas unik per berita &amp; periode acuan. Nilai yang belum tersedia tampil jujur sebagai &ldquo;—&rdquo;.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <select id="histCatFilter" onchange="loadHistoricalEvents()" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
+              <option value="ALL">Semua Kategori</option>
+              <option value="NFP">NFP</option>
+              <option value="CPI">CPI</option>
+              <option value="PCE">PCE</option>
+              <option value="GDP">GDP</option>
+              <option value="FOMC">FOMC</option>
+            </select>
+            <select id="histYearFilter" onchange="loadHistoricalEvents()" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
+              <option value="">Semua Tahun</option>
+            </select>
+            <select id="histMonthFilter" onchange="loadHistoricalEvents()" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
+              <option value="">Semua Bulan</option>
+              <option value="01">Jan</option><option value="02">Feb</option><option value="03">Mar</option>
+              <option value="04">Apr</option><option value="05">Mei</option><option value="06">Jun</option>
+              <option value="07">Jul</option><option value="08">Agu</option><option value="09">Sep</option>
+              <option value="10">Okt</option><option value="11">Nov</option><option value="12">Des</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Event Key &amp; Berita</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">Ref Period</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">Release Date</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Rilis 1 (First)</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Terbaru (Rev)</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Revisi Δ</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Forecast</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Previous</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">Vintage</th>
+              </tr>
+            </thead>
+            <tbody id="histEventsTableBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="9" class="py-8 text-center text-slate-400 font-mono">Memuat arsip event historis...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Point-in-Time Historical Case Study Viewer -->
+      <section id="histCaseStudySection" class="hidden bg-terminal-surface border border-sky-500/40 rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-terminal-border">
+          <div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">
+              HISTORICAL CASE STUDY (STRICT ANTI-LEAKAGE)
+            </span>
+            <h3 id="caseStudyTitle" class="text-base sm:text-lg font-bold text-slate-100 mt-1">--</h3>
+            <p id="caseStudySubtitle" class="text-xs font-mono text-slate-400 mt-0.5">--</p>
+          </div>
+          <button onclick="document.getElementById('histCaseStudySection').classList.add('hidden')" class="px-2.5 py-1 rounded bg-terminal-panel hover:bg-slate-800 text-slate-300 text-xs font-mono cursor-pointer">
+            Tutup ✕
+          </button>
+        </div>
+        <div id="caseStudyStats" class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 font-mono text-xs"></div>
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Indikator Pendukung (Sebelum Rilis)</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">Status</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">Ref Period</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">Pub Date (Lead)</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">Nilai</th>
+                <th class="py-2.5 px-3 text-right whitespace-nowrap">MoM Δ</th>
+                <th class="py-2.5 px-3 whitespace-nowrap">Sumber</th>
+              </tr>
+            </thead>
+            <tbody id="caseStudyIndicatorsBody" class="divide-y divide-terminal-border/60"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Data Quality Logs & Unavailable Sources Audit -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <section class="lg:col-span-7 bg-terminal-surface border border-terminal-border rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-slate-100">Log Validasi Kualitas Data (Data Quality Checker)</h3>
+            <select id="histQualityFilter" onchange="loadHistoricalQuality()" class="px-2 py-1 rounded bg-terminal-panel text-slate-200 border border-terminal-border text-[11px] font-mono">
+              <option value="ALL">Semua Check</option>
+              <option value="revision">Revisi</option>
+              <option value="missing_value">Missing Value</option>
+              <option value="outlier">Outlier</option>
+              <option value="vintage_unavailable">Vintage Tidak Tersedia</option>
+              <option value="api_failure">API Failure</option>
+            </select>
+          </div>
+          <div id="histQualityLogsList" class="space-y-2 max-h-64 overflow-y-auto custom-scroll text-xs font-mono">
+            <div class="text-slate-500">Memuat log kualitas data...</div>
+          </div>
+        </section>
+
+        <section class="lg:col-span-5 bg-terminal-surface border border-terminal-border rounded-xl p-4 space-y-3">
+          <h3 class="text-sm font-bold text-slate-100">Transparansi Sumber Belum Tersedia (Tanpa Data Palsu)</h3>
+          <div id="histUnavailableList" class="space-y-2 max-h-64 overflow-y-auto custom-scroll text-xs">
+            <div class="text-slate-500 font-mono">Memuat daftar keterbatasan sumber...</div>
+          </div>
+        </section>
+      </div>
+    </div> <!-- END #tab-historical -->
 
     <footer class="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">
       MacroPulse v4.1 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20 Seri Inti + 3 Lab High-Impact), FairEconomy &amp; Yahoo Finance Live (Gold Futures GC=F) &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
@@ -1847,6 +2009,7 @@
       if (tabKey === 'nfp' && !latestNfpData && !nfpLoading) loadNfpPredictor(false);
       if (tabKey === 'cpi' && !latestCpiData && !cpiLoading) loadCpiPredictor(false);
       if (tabKey === 'fomc' && !latestFomcData && !fomcLoading) loadFomcGdpPredictor(false);
+      if (tabKey === 'historical' && !histTabLoaded) loadHistoricalTab();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -2161,6 +2324,227 @@
         }
       }
     };
+
+    let histTabLoaded = false;
+
+    async function loadHistoricalTab() {
+      histTabLoaded = true;
+      await Promise.all([loadHistoricalStatus(), loadHistoricalEvents(), loadHistoricalQuality()]);
+    }
+
+    async function loadHistoricalStatus() {
+      try {
+        const resp = await fetch('/api/historical/status');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const st = await resp.json();
+        const db = st.database || {};
+        document.getElementById('histDbModeBadge').textContent = `DB: ${db.persistence_mode || db.backend}`;
+        document.getElementById('histDbNote').textContent = db.note || '';
+
+        const tc = st.table_counts || {};
+        const countCards = [
+          ['Economic Events', tc.economic_events || 0, 'text-emerald-300'],
+          ['Indicator Obs.', tc.indicator_observations || 0, 'text-sky-300'],
+          ['Consensus Snaps', tc.consensus_snapshots || 0, 'text-amber-300'],
+          ['Data Sources', tc.data_sources || 0, 'text-slate-200'],
+          ['Quality Logs', tc.data_quality_logs || 0, 'text-purple-300'],
+          ['FRED Official Cat.', `${st.fred_official_indicators || 0}/${st.total_catalog_indicators || 0}`, 'text-teal-300'],
+        ];
+        document.getElementById('histCountsGrid').innerHTML = countCards.map(([lbl, val, cls]) => `
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border">
+            <div class="text-[10px] text-slate-500 uppercase">${escapeHtml(lbl)}</div>
+            <div class="text-lg font-bold tabular-nums mt-0.5 ${cls}">${escapeHtml(val)}</div>
+          </div>
+        `).join('');
+
+        const cov = st.event_coverage || [];
+        document.getElementById('histCoverageBox').innerHTML = cov.length
+          ? 'Cakupan Event: ' + cov.map(c =>
+              `<span class="inline-block mr-2 mb-1 px-2 py-0.5 rounded bg-terminal-panel border border-terminal-border text-slate-300">${escapeHtml(c.event_category)}: ${c.event_count} (${escapeHtml(c.min_period)} s/d ${escapeHtml(c.max_period)} • Vintage: ${c.vintage_verified_count || 0})</span>`
+            ).join('')
+          : 'Database historis masih kosong. Klik <strong>Sync FRED (24 Bln)</strong> / <strong>Sync Kalender USD</strong>, atau jalankan CLI <code>python3 scripts/ingest_history.py</code> untuk backfill 5–10 tahun.';
+
+        const unavail = st.unavailable_or_snapshot_only || [];
+        document.getElementById('histUnavailableList').innerHTML = unavail.map(u => `
+          <div class="p-2.5 rounded-lg bg-terminal-panel border border-terminal-border space-y-0.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-slate-200">${escapeHtml(u.name)}</span>
+              <span class="px-1.5 py-0.5 rounded text-[9px] font-mono ${u.availability === 'calendar_snapshot_only' ? 'bg-amber-950/70 text-amber-300 border border-amber-800/60' : 'bg-rose-950/70 text-rose-300 border border-rose-800/60'}">${escapeHtml(u.group)}</span>
+            </div>
+            <div class="text-[11px] text-slate-400">${escapeHtml(u.reason)}</div>
+          </div>
+        `).join('');
+      } catch (err) {
+        document.getElementById('histDbNote').textContent = `Gagal memuat status historis: ${err.message}`;
+      }
+    }
+
+    async function loadHistoricalEvents() {
+      const cat = document.getElementById('histCatFilter').value;
+      const yr = document.getElementById('histYearFilter').value;
+      const mo = document.getElementById('histMonthFilter').value;
+      const params = new URLSearchParams({ category: cat, limit: '80' });
+      if (yr) params.set('year', yr);
+      if (mo) params.set('month', mo);
+
+      const tbody = document.getElementById('histEventsTableBody');
+      try {
+        const resp = await fetch(`/api/historical/events?${params.toString()}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+
+        // Populate year selector once
+        const yrSel = document.getElementById('histYearFilter');
+        if (yrSel.options.length <= 1 && (data.available_years || []).length) {
+          data.available_years.forEach(y => {
+            const opt = document.createElement('option');
+            opt.value = y;
+            opt.textContent = y;
+            yrSel.appendChild(opt);
+          });
+        }
+
+        const events = data.events || [];
+        if (!events.length) {
+          tbody.innerHTML = '<tr><td colspan="9" class="py-8 text-center text-slate-400 font-mono">Belum ada event historis tersimpan untuk filter ini. Klik Sync FRED (24 Bln) atau Sync Kalender USD di atas.</td></tr>';
+          return;
+        }
+
+        const fmtVal = v => (v !== null && v !== undefined) ? String(v) : '—';
+        tbody.innerHTML = events.map(ev => {
+          const rev = ev.revision_delta;
+          const revTxt = (rev !== null && rev !== undefined && Math.abs(rev) > 1e-6)
+            ? `<span class="${rev > 0 ? 'text-emerald-400' : 'text-rose-400'}">${rev > 0 ? '+' : ''}${rev}</span>`
+            : '<span class="text-slate-500">—</span>';
+          const vintBadge = ev.vintage_verified
+            ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">✅ Verified</span>'
+            : '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Est. Lag</span>';
+          return `
+            <tr onclick="openHistoricalCaseStudy('${escapeHtml(ev.event_key)}')" class="hover:bg-terminal-panel/80 transition-colors cursor-pointer">
+              <td class="py-2.5 px-3">
+                <div class="font-mono text-[11px] font-bold text-sky-300">${escapeHtml(ev.event_key)}</div>
+                <div class="text-slate-200">${escapeHtml(ev.event_name)}</div>
+              </td>
+              <td class="py-2.5 px-3 font-mono text-amber-300 whitespace-nowrap">${escapeHtml(ev.reference_period)}</td>
+              <td class="py-2.5 px-3 font-mono text-slate-300 whitespace-nowrap">${escapeHtml(ev.scheduled_release_date || '—')}</td>
+              <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-100 tabular-nums">${escapeHtml(fmtVal(ev.first_release_actual))}</td>
+              <td class="py-2.5 px-3 text-right font-mono text-slate-300 tabular-nums">${escapeHtml(fmtVal(ev.latest_actual))}</td>
+              <td class="py-2.5 px-3 text-right font-mono tabular-nums">${revTxt}</td>
+              <td class="py-2.5 px-3 text-right font-mono text-sky-300 tabular-nums">${escapeHtml(fmtVal(ev.forecast))}</td>
+              <td class="py-2.5 px-3 text-right font-mono text-slate-400 tabular-nums">${escapeHtml(fmtVal(ev.previous))}</td>
+              <td class="py-2.5 px-3 whitespace-nowrap">${vintBadge}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-rose-400 font-mono">Gagal memuat event historis: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function openHistoricalCaseStudy(eventKey) {
+      const sec = document.getElementById('histCaseStudySection');
+      sec.classList.remove('hidden');
+      document.getElementById('caseStudyTitle').textContent = `Memuat Case Study: ${eventKey}...`;
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+      try {
+        const resp = await fetch(`/api/historical/event/${encodeURIComponent(eventKey)}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const ev = data.event;
+        const comp = data.data_completeness;
+
+        document.getElementById('caseStudyTitle').textContent = `${ev.event_key} — ${ev.event_name}`;
+        document.getElementById('caseStudySubtitle').textContent =
+          `Ref Period: ${ev.reference_period} • Release Cutoff (Anti-Leakage): < ${data.anti_leakage_cutoff || 'N/A'} • Kelengkapan Indikator: ${comp.available_indicators}/${comp.total_catalog_indicators} (${comp.completeness_pct}%)`;
+
+        const f = v => (v !== null && v !== undefined) ? `${v} ${ev.unit}` : 'Data tidak tersedia';
+        document.getElementById('caseStudyStats').innerHTML = [
+          ['Rilis Pertama (First)', f(ev.first_release_actual), 'text-emerald-300'],
+          ['Nilai Terbaru (Revisi)', f(ev.latest_actual), 'text-slate-100'],
+          ['Revisi Delta', ev.revision_delta !== null && ev.revision_delta !== undefined ? `${ev.revision_delta > 0 ? '+' : ''}${ev.revision_delta}` : '—', 'text-amber-300'],
+          ['Consensus Forecast', f(ev.forecast), 'text-sky-300'],
+          ['Previous', f(ev.previous), 'text-slate-300'],
+        ].map(([k, v, cls]) => `
+          <div class="p-2.5 rounded-lg bg-terminal-panel border border-terminal-border">
+            <div class="text-[10px] text-slate-500 uppercase">${escapeHtml(k)}</div>
+            <div class="text-xs font-bold mt-0.5 ${cls}">${escapeHtml(v)}</div>
+          </div>
+        `).join('');
+
+        document.getElementById('caseStudyIndicatorsBody').innerHTML = (data.supporting_indicators_before_release || []).map(ind => {
+          const availBadge = ind.available
+            ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">✅ Sebelum Rilis</span>'
+            : '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Data tidak tersedia</span>';
+          return `
+            <tr class="${ind.available ? '' : 'opacity-65 bg-terminal-bg/30'}">
+              <td class="py-2 px-3">
+                <div class="font-semibold text-slate-100">${escapeHtml(ind.name)} <span class="font-mono text-[10px] text-sky-400">(${escapeHtml(ind.series_id)})</span></div>
+                ${ind.reason ? `<div class="text-[10px] text-slate-400">${escapeHtml(ind.reason)}</div>` : ''}
+              </td>
+              <td class="py-2 px-3 whitespace-nowrap">${availBadge}</td>
+              <td class="py-2 px-3 font-mono text-slate-300 whitespace-nowrap">${escapeHtml(ind.reference_period || '—')}</td>
+              <td class="py-2 px-3 font-mono text-slate-400 whitespace-nowrap">${ind.publication_date ? `${escapeHtml(ind.publication_date)} (-${ind.lead_days_before_event ?? '?'}h)` : '—'}</td>
+              <td class="py-2 px-3 text-right font-mono font-bold text-slate-100 tabular-nums">${ind.value !== null && ind.value !== undefined ? escapeHtml(ind.value) : '—'}</td>
+              <td class="py-2 px-3 text-right font-mono text-slate-300 tabular-nums">${ind.mom_change !== null && ind.mom_change !== undefined ? (ind.mom_change > 0 ? '+' : '') + ind.mom_change : '—'}</td>
+              <td class="py-2 px-3 font-mono text-[10px] text-slate-400 whitespace-nowrap">${escapeHtml(ind.source_id)}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        document.getElementById('caseStudyTitle').textContent = `Gagal memuat Case Study: ${err.message}`;
+      }
+    }
+
+    async function loadHistoricalQuality() {
+      const ct = document.getElementById('histQualityFilter').value;
+      const box = document.getElementById('histQualityLogsList');
+      try {
+        const resp = await fetch(`/api/historical/quality?check_type=${encodeURIComponent(ct)}&limit=50`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const logs = data.logs || [];
+        if (!logs.length) {
+          box.innerHTML = '<div class="text-slate-500 py-2">Belum ada log kualitas data tercatat.</div>';
+          return;
+        }
+        box.innerHTML = logs.map(l => {
+          const sevCls = l.severity === 'error' ? 'text-rose-300 border-rose-800/60 bg-rose-950/30'
+            : l.severity === 'warning' ? 'text-amber-300 border-amber-800/60 bg-amber-950/30'
+            : 'text-sky-300 border-sky-800/60 bg-sky-950/20';
+          return `
+            <div class="p-2 rounded-lg border ${sevCls}">
+              <div class="flex justify-between gap-2 text-[10px]">
+                <span class="font-bold uppercase">${escapeHtml(l.check_type)} • ${escapeHtml(l.entity_key)}</span>
+                <span class="opacity-70">${escapeHtml((l.logged_at || '').slice(0, 19))}</span>
+              </div>
+              <div class="text-[11px] text-slate-200 mt-0.5">${escapeHtml(l.message)}</div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        box.innerHTML = `<div class="text-rose-400">Gagal memuat log: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function syncHistoricalDb(mode) {
+      const btn = document.getElementById(mode === 'fred_recent' ? 'btnSyncFred' : 'btnSyncCal');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menyinkronkan...';
+      try {
+        const resp = await fetch(`/api/historical/sync?mode=${encodeURIComponent(mode)}`);
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+        showToast(`Sync ${mode} selesai! Memperbarui tampilan historis...`);
+        await loadHistoricalTab();
+      } catch (err) {
+        showToast(`Sync gagal: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
 
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {

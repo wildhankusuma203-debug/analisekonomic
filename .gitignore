@@ -11,6 +11,11 @@ __pycache__/
 venv/
 env/
 
+# Local SQLite database
+data/*.db
+data/*.db-journal
+data/*.db-wal
+
 # Vercel & OS
 .vercel/
 .DS_Store
