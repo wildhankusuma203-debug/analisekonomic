@@ -164,19 +164,25 @@
     <nav class="border-t border-terminal-border bg-terminal-bg/95">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1.5 overflow-x-auto custom-scroll py-2 text-xs font-mono whitespace-nowrap">
         <button id="nav-overview" onclick="switchMenuTab('overview')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-sky-500 text-slate-950 border-sky-400">
-          📊 Overview Makro
+          📊 Overview
         </button>
         <button id="nav-nfp" onclick="switchMenuTab('nfp')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-amber-500/60">
-          🎯 Prediktor NFP <span class="ml-1 px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px]">16 + Range</span>
+          🎯 Prediktor NFP <span class="ml-1 px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px]">16</span>
+        </button>
+        <button id="nav-cpi" onclick="switchMenuTab('cpi')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-rose-500/60">
+          🔥 Prediktor CPI <span class="ml-1 px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[10px]">14</span>
+        </button>
+        <button id="nav-fomc" onclick="switchMenuTab('fomc')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-purple-500/60">
+          🏛️ FOMC &amp; GDP
         </button>
         <button id="nav-fred" onclick="switchMenuTab('fred')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
-          📡 Radar 20 Seri FRED
+          📡 Radar 20 FRED
         </button>
         <button id="nav-calendar" onclick="switchMenuTab('calendar')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
           📅 Kalender USD
         </button>
         <button id="nav-simulator" onclick="switchMenuTab('simulator')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
-          🎛️ Simulator What-If
+          🎛️ Simulator
         </button>
       </div>
     </nav>
@@ -483,6 +489,110 @@
         <div class="h-56 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
       </div>
     </div> <!-- END #tab-nfp -->
+
+    <!-- ================================================================ -->
+    <!-- MENU TAB 3: PREDIKTOR CPI (14 INDIKATOR + RENTANG YoY)           -->
+    <!-- ================================================================ -->
+    <div id="tab-cpi" class="tab-panel hidden space-y-5">
+      <section class="bg-terminal-surface border border-rose-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-terminal-border">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                CPI INFLATION LAB • 14 INDIKATOR VALID
+              </span>
+              <span id="cpiMetaBadge" class="text-[11px] font-mono text-slate-400">
+                Memuat model estimasi CPI...
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-100">
+              Estimasi Rentang Angka CPI (YoY) &amp; Probabilitas 4 Zona
+            </h2>
+            <p id="cpiEstimateSummary" class="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-3xl">
+              Menghitung proyeksi CPI YoY (&lt;2.3%, 2.3–2.7%, 2.7–3.1%, &gt;3.1%) hanya dari data resmi yang sudah rilis valid...
+            </p>
+          </div>
+
+          <div class="flex items-center gap-3 shrink-0">
+            <div class="p-3.5 rounded-xl bg-terminal-panel border border-terminal-border text-center min-w-[135px]">
+              <div class="text-[10px] font-mono uppercase text-slate-500">Estimasi CPI YoY</div>
+              <div id="cpiPointEstimate" class="text-2xl sm:text-3xl font-mono font-bold text-rose-300 tabular-nums mt-0.5">--</div>
+              <div id="cpiConfidenceBand" class="text-[10px] font-mono text-slate-400 mt-0.5">Rentang: --</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-terminal-panel border border-terminal-border text-center min-w-[135px]">
+              <div class="text-[10px] font-mono uppercase text-slate-500">Skor 14 Indikator</div>
+              <div id="cpiCompositeScoreVal" class="text-2xl sm:text-3xl font-mono font-bold text-sky-300 tabular-nums mt-0.5">--</div>
+              <div id="cpiCountsLabel" class="text-[10px] font-mono text-slate-400 mt-0.5">--</div>
+            </div>
+          </div>
+        </div>
+
+        <div id="cpiBucketsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+        </div>
+      </section>
+
+      <div id="cpiTiersContainer" class="space-y-4">
+        <div class="h-56 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
+      </div>
+    </div> <!-- END #tab-cpi -->
+
+    <!-- ================================================================ -->
+    <!-- MENU TAB 4: PREDIKTOR FOMC (SUKU BUNGA) & US GDP                 -->
+    <!-- ================================================================ -->
+    <div id="tab-fomc" class="tab-panel hidden space-y-5">
+      <!-- FOMC Rate Decision Probabilities -->
+      <section class="bg-terminal-surface border border-purple-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-terminal-border">
+          <div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-purple-500/20 text-purple-300 border border-purple-500/40">
+              FOMC POLICY LAB • KEPUTUSAN SUKU BUNGA THE FED
+            </span>
+            <h2 class="text-lg font-bold text-slate-100 mt-1">
+              Probabilitas Keputusan Suku Bunga FOMC (Cut / Hold / Hike)
+            </h2>
+          </div>
+          <div id="fomcRatesStrip" class="flex items-center gap-2 text-xs font-mono">
+            <span class="px-2.5 py-1 rounded bg-terminal-panel border border-terminal-border text-slate-300">Fed Funds: --</span>
+            <span class="px-2.5 py-1 rounded bg-terminal-panel border border-terminal-border text-sky-300">US2Y: --</span>
+          </div>
+        </div>
+        <div id="fomcBucketsGrid" class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+          <div class="h-28 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+        </div>
+        <div id="fomcTableContainer"></div>
+      </section>
+
+      <!-- US GDP Growth Estimator -->
+      <section class="bg-terminal-surface border border-teal-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-terminal-border">
+          <div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
+              US GDP GROWTH LAB • ESTIMASI RENTANG PDB RIIL
+            </span>
+            <h2 class="text-lg font-bold text-slate-100 mt-1">
+              Proyeksi Rentang Pertumbuhan GDP AS (QoQ Annualized)
+            </h2>
+          </div>
+          <div class="text-right font-mono">
+            <div class="text-[10px] text-slate-500">ESTIMASI GDP</div>
+            <div id="gdpPointEstimate" class="text-2xl font-bold text-teal-300 tabular-nums">--</div>
+          </div>
+        </div>
+        <div id="gdpBucketsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="h-28 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+        </div>
+        <div id="gdpTableContainer"></div>
+      </section>
+    </div> <!-- END #tab-fomc -->
 
     <!-- ================================================================ -->
     <!-- MENU TAB 5: SIMULATOR SKENARIO "WHAT-IF" INTERAKTIF              -->
@@ -1712,8 +1822,10 @@
     }
 
     let activeMenuTab = 'overview';
-    let latestNfpData = null;
-    let nfpLoading = false;
+    let latestNfpData = null, nfpLoading = false;
+    let latestCpiData = null, cpiLoading = false;
+    let latestFomcData = null, fomcLoading = false;
+    let autoRefreshScheduledForTs = null;
 
     function switchMenuTab(tabKey) {
       activeMenuTab = tabKey;
@@ -1729,10 +1841,178 @@
         activeBtn.className = 'menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-sky-500 text-slate-950 border-sky-400';
       }
 
-      if (tabKey === 'nfp' && !latestNfpData && !nfpLoading) {
-        loadNfpPredictor(false);
-      }
+      if (tabKey === 'nfp' && !latestNfpData && !nfpLoading) loadNfpPredictor(false);
+      if (tabKey === 'cpi' && !latestCpiData && !cpiLoading) loadCpiPredictor(false);
+      if (tabKey === 'fomc' && !latestFomcData && !fomcLoading) loadFomcGdpPredictor(false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function getReleaseBadgeHtml(item) {
+      if (item.release_status === 'released') {
+        return `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">✅ ${escapeHtml(item.release_badge || 'VALID')}</span>`;
+      }
+      if (item.release_status === 'waiting') {
+        return `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-950/70 text-amber-300 border border-amber-700/60">⏳ MENUNGGU RILIS</span>`;
+      }
+      return `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-slate-800 text-slate-400 border border-slate-700">⏳ ${escapeHtml(item.release_badge || 'BELUM RILIS')}</span>`;
+    }
+
+    function renderProbabilityBuckets(containerId, buckets, mostKey, titlePrefix, highlightColor = 'amber') {
+      const ringMap = {
+        amber: 'border-amber-400/80 bg-amber-950/20 ring-1 ring-amber-400/40',
+        rose: 'border-rose-400/80 bg-rose-950/20 ring-1 ring-rose-400/40',
+        purple: 'border-purple-400/80 bg-purple-950/20 ring-1 ring-purple-400/40',
+        teal: 'border-teal-400/80 bg-teal-950/20 ring-1 ring-teal-400/40',
+      };
+      const badgeMap = {
+        amber: 'bg-amber-400 text-slate-950',
+        rose: 'bg-rose-400 text-slate-950',
+        purple: 'bg-purple-400 text-slate-950',
+        teal: 'bg-teal-400 text-slate-950',
+      };
+      const textMap = {
+        amber: 'text-amber-300',
+        rose: 'text-rose-300',
+        purple: 'text-purple-300',
+        teal: 'text-teal-300',
+      };
+
+      document.getElementById(containerId).innerHTML = (buckets || []).map(b => {
+        const isTop = b.key === mostKey;
+        const st = getToneStyle(b.tone);
+        const borderCls = isTop ? ringMap[highlightColor] : 'border-terminal-border bg-terminal-panel';
+        return `
+          <div class="p-4 rounded-xl border ${borderCls} flex flex-col justify-between space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="text-[10px] font-mono uppercase text-slate-400">${escapeHtml(titlePrefix)}</div>
+                <div class="text-base font-mono font-bold text-slate-100">${escapeHtml(b.label)}</div>
+              </div>
+              ${isTop ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${badgeMap[highlightColor]}">PALING MUNGKIN</span>` : ''}
+            </div>
+            <div>
+              <div class="flex items-baseline justify-between font-mono mb-1">
+                <span class="text-xs text-slate-400">Probabilitas</span>
+                <span class="text-lg font-bold tabular-nums ${isTop ? textMap[highlightColor] : 'text-slate-200'}">${b.probability_pct.toFixed(1)}%</span>
+              </div>
+              <div class="h-2 w-full rounded-full bg-terminal-bg overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-500" style="width:${Math.min(100, b.probability_pct)}%; background-color:${st.barColor};"></div>
+              </div>
+            </div>
+            <div class="pt-2 border-t border-terminal-border/70 space-y-0.5 text-[11px] font-mono">
+              ${b.regime ? `<div class="text-slate-400">${escapeHtml(b.regime)}</div>` : ''}
+              <div class="font-bold ${st.goldText}">&rarr; ${escapeHtml(b.xauusd_impact)}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderStrictTierTableHtml(tierObj, keyPrefix, signalColTitle = 'Sinyal') {
+      const tst = getToneStyle(tierObj.score >= 12 ? 'hawkish' : tierObj.score <= -12 ? 'dovish' : 'neutral');
+      const rows = (tierObj.items || []).map(it => {
+        const modalKey = `${keyPrefix}_${it.no}`;
+        indicatorIndexMap[modalKey] = {
+          series_id: it.series_id,
+          name: `${it.no}. ${it.name}`,
+          short_name: it.name,
+          frequency: it.source,
+          is_inverse: it.is_inverse,
+          actual_fmt: it.actual_fmt,
+          previous_fmt: it.previous_fmt,
+          delta_fmt: it.delta_fmt,
+          trend_3p: it.trend_3p,
+          z_score: it.z_score,
+          target_line: it.target_line,
+          contribution_pts: (it.included_in_score && it.score !== null) ? it.score * ((tierObj.weight_pct || 50) / 100) / Math.max(1, tierObj.valid_count || 1) : 0,
+          tone: it.tone,
+          education: `${it.function}. ${it.education}`,
+          description: it.function,
+          history: it.history || [],
+        };
+
+        const ist = getToneStyle(it.tone);
+        const isWaiting = !it.included_in_score;
+        const rowCls = isWaiting ? 'opacity-75 bg-terminal-bg/30 hover:bg-terminal-panel/50' : 'hover:bg-terminal-panel/80';
+        const invBadge = it.is_inverse
+          ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-amber-950/70 text-amber-300 border border-amber-800/60">INVERSI</span>'
+          : '';
+        const calNoteHtml = it.calendar_note
+          ? `<div class="text-[10px] font-mono ${isWaiting ? 'text-amber-300/90' : 'text-sky-300'} mt-0.5">${escapeHtml(it.calendar_note)}</div>`
+          : '';
+        const spark = isWaiting
+          ? '<span class="text-[10px] font-mono text-slate-500">Menunggu</span>'
+          : buildSparklineSvg(it.history, ist.barColor);
+        const scoreCell = (it.included_in_score && it.score !== null)
+          ? `<span class="${ist.scoreText}">${it.score > 0 ? '+' : ''}${it.score.toFixed(0)}</span>`
+          : '<span class="text-slate-500">—</span>';
+        const sigBadgeCls = isWaiting
+          ? 'bg-slate-800/80 text-slate-400 border-slate-700'
+          : ist.usdBadge;
+
+        return `
+          <tr onclick="openIndicatorModal('${modalKey}')" class="${rowCls} transition-colors cursor-pointer group">
+            <td class="py-2.5 px-3 font-mono text-slate-500 text-center">${it.no}</td>
+            <td class="py-2.5 px-3">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="font-semibold text-slate-100 group-hover:text-sky-200">${escapeHtml(it.name)}</span>
+                ${getReleaseBadgeHtml(it)}
+                ${invBadge}
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(it.function)} <span class="text-slate-500 font-mono text-[10px]">• ${escapeHtml(it.date)}</span></div>
+              ${calNoteHtml}
+            </td>
+            <td class="py-2.5 px-3 text-center whitespace-nowrap">${spark}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold ${isWaiting ? 'text-amber-300/80' : 'text-slate-100'} tabular-nums whitespace-nowrap">${escapeHtml(it.actual_fmt)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-400 tabular-nums whitespace-nowrap">${escapeHtml(it.previous_fmt)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${isWaiting ? 'text-slate-400' : ist.scoreText}">${escapeHtml(it.delta_fmt)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap">${scoreCell}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">
+              <span class="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${sigBadgeCls}">
+                ${escapeHtml(it.direction_signal || it.nfp_signal || 'Netral')}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      const validInfo = tierObj.valid_count !== undefined
+        ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-950/60 text-emerald-300 border border-emerald-800/60">${tierObj.valid_count} Valid</span>` +
+          (tierObj.waiting_count ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-amber-950/60 text-amber-300 border border-amber-800/60">${tierObj.waiting_count} Menunggu</span>` : '')
+        : '';
+
+      return `
+        <div class="bg-terminal-surface border border-terminal-border rounded-xl overflow-hidden">
+          <div class="px-4 py-3 bg-terminal-panel border-b border-terminal-border flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-sm font-bold text-slate-100">${escapeHtml(tierObj.title)}</h3>
+              ${tierObj.weight_pct ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-terminal-bg text-amber-300 border border-terminal-border">Bobot ${tierObj.weight_pct}%</span>` : ''}
+              ${validInfo}
+            </div>
+            <div class="text-xs font-mono">
+              <span class="text-slate-400">Skor Valid:</span>
+              <span class="font-bold ${tst.scoreText} tabular-nums">${tierObj.score > 0 ? '+' : ''}${tierObj.score.toFixed(1)}</span>
+            </div>
+          </div>
+          <div class="overflow-x-auto custom-scroll">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-terminal-border text-slate-400 font-mono text-[11px] uppercase bg-terminal-bg/40">
+                  <th class="py-2.5 px-3 text-center w-10">No</th>
+                  <th class="py-2.5 px-3 min-w-[270px]">Nama Data, Status Rilis &amp; Kegunaan</th>
+                  <th class="py-2.5 px-3 text-center whitespace-nowrap">Tren</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Actual</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Previous</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Delta / Fc</th>
+                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Skor</th>
+                  <th class="py-2.5 px-3 whitespace-nowrap">${escapeHtml(signalColTitle)}</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-terminal-border/60">${rows}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
     }
 
     async function loadNfpPredictor(forceRefresh = false) {
@@ -1741,11 +2021,10 @@
         const url = forceRefresh ? `/api/nfp-predictor?refresh=true&_t=${Date.now()}` : '/api/nfp-predictor';
         const resp = await fetch(url);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
-        latestNfpData = data;
-        renderNfpPredictor(data);
+        latestNfpData = await resp.json();
+        renderNfpPredictor(latestNfpData);
       } catch (err) {
-        document.getElementById('nfpEstimateSummary').textContent = `Gagal memuat model NFP 16 indikator: ${err.message}`;
+        document.getElementById('nfpEstimateSummary').textContent = `Gagal memuat model NFP: ${err.message}`;
       } finally {
         nfpLoading = false;
       }
@@ -1753,153 +2032,121 @@
 
     function renderNfpPredictor(data) {
       const { meta, estimate, tiers } = data;
-      const baseStr = meta.baseline_3m_avg_k !== null ? `Baseline 3M NFP: ${meta.baseline_3m_avg_k}K` : '';
-      const lastStr = meta.latest_official_nfp_k !== null ? ` • NFP Resmi Terakhir: ${meta.latest_official_nfp_k}K` : '';
-      document.getElementById('nfpMetaBadge').textContent = `${baseStr}${lastStr} • ${meta.elapsed_ms} ms`;
+      document.getElementById('nfpMetaBadge').textContent =
+        `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • Baseline 3M: ${meta.baseline_3m_avg_k}K`;
       document.getElementById('nfpEstimateSummary').textContent = estimate.summary;
-
-      const ptEl = document.getElementById('nfpPointEstimate');
-      ptEl.textContent = `~${estimate.point_estimate_k}K`;
+      document.getElementById('nfpPointEstimate').textContent = `~${estimate.point_estimate_k}K`;
       document.getElementById('nfpConfidenceBand').textContent = `Rentang: ${estimate.confidence_band}`;
 
       const sc = estimate.nfp_composite_score;
       const scEl = document.getElementById('nfpCompositeScoreVal');
       scEl.textContent = `${sc > 0 ? '+' : ''}${sc.toFixed(1)}`;
       scEl.className = `text-2xl sm:text-3xl font-mono font-bold tabular-nums mt-0.5 ${sc >= 12 ? 'text-emerald-400' : sc <= -12 ? 'text-rose-400' : 'text-amber-300'}`;
-      document.getElementById('nfpCountsLabel').textContent = `${estimate.counts.strong} Kuat / ${estimate.counts.neutral} Netral / ${estimate.counts.weak} Lemah`;
+      document.getElementById('nfpCountsLabel').textContent = `${estimate.counts.strong} Kuat / ${estimate.counts.weak} Lemah / ${estimate.counts.waiting} Tunggu`;
 
-      // Render 4-Bucket Probability Cards (<50K, 50-100K, 100-150K, >150K)
-      const mostKey = estimate.most_likely_bucket?.key;
-      document.getElementById('nfpBucketsGrid').innerHTML = (estimate.buckets || []).map(b => {
-        const isTop = b.key === mostKey;
-        const st = getToneStyle(b.tone);
-        const borderCls = isTop
-          ? 'border-amber-400/80 bg-amber-950/20 ring-1 ring-amber-400/40'
-          : 'border-terminal-border bg-terminal-panel';
-        return `
-          <div class="p-4 rounded-xl border ${borderCls} flex flex-col justify-between space-y-2.5">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <div class="text-[10px] font-mono uppercase text-slate-400">Rentang NFP</div>
-                <div class="text-base font-mono font-bold text-slate-100">${escapeHtml(b.label)}</div>
-              </div>
-              ${isTop ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-400 text-slate-950">PALING MUNGKIN</span>' : ''}
-            </div>
-            <div>
-              <div class="flex items-baseline justify-between font-mono mb-1">
-                <span class="text-xs text-slate-400">Probabilitas</span>
-                <span class="text-lg font-bold tabular-nums ${isTop ? 'text-amber-300' : 'text-slate-200'}">${b.probability_pct.toFixed(1)}%</span>
-              </div>
-              <div class="h-2 w-full rounded-full bg-terminal-bg overflow-hidden">
-                <div class="h-full rounded-full transition-all duration-500" style="width:${Math.min(100, b.probability_pct)}%; background-color:${st.barColor};"></div>
-              </div>
-            </div>
-            <div class="pt-2 border-t border-terminal-border/70 space-y-0.5 text-[11px] font-mono">
-              <div class="text-slate-400">${escapeHtml(b.regime)}</div>
-              <div class="font-bold ${st.goldText}">&rarr; ${escapeHtml(b.xauusd_impact)}</div>
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      // Index NFP items so clicking opens historical Chart Modal too!
-      const tierList = [tiers.utama, tiers.konfirmasi, tiers.tambahan];
-      tierList.forEach(t => {
-        (t.items || []).forEach(it => {
-          indicatorIndexMap[`NFP_ITEM_${it.no}`] = {
-            series_id: it.series_id,
-            name: `${it.no}. ${it.name}`,
-            short_name: it.name,
-            frequency: it.source,
-            is_inverse: it.is_inverse,
-            actual_fmt: it.actual_fmt,
-            previous_fmt: it.previous_fmt,
-            delta_fmt: it.delta_fmt,
-            trend_3p: it.trend_3p,
-            z_score: it.z_score,
-            target_line: it.target_line,
-            contribution_pts: it.score * (t.weight_pct / 100) / t.items.length,
-            tone: it.tone,
-            education: `${it.function}. ${it.education}`,
-            description: it.function,
-            history: it.history || [],
-          };
-        });
-      });
-
-      // Render 3 Tier Tables
-      document.getElementById('nfpTiersContainer').innerHTML = tierList.map(t => {
-        const tst = getToneStyle(t.score >= 12 ? 'hawkish' : t.score <= -12 ? 'dovish' : 'neutral');
-        const rows = (t.items || []).map(it => {
-          const ist = getToneStyle(it.tone);
-          const invBadge = it.is_inverse
-            ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-amber-950/70 text-amber-300 border border-amber-800/60">INVERSI</span>'
-            : '';
-          const calNoteHtml = it.calendar_note
-            ? `<div class="text-[10px] font-mono text-sky-300 mt-0.5">${escapeHtml(it.calendar_note)}</div>`
-            : '';
-          const spark = buildSparklineSvg(it.history, ist.barColor);
-          return `
-            <tr onclick="openIndicatorModal('NFP_ITEM_${it.no}')" class="hover:bg-terminal-panel/80 transition-colors cursor-pointer group">
-              <td class="py-2.5 px-3 font-mono text-slate-500 text-center">${it.no}</td>
-              <td class="py-2.5 px-3">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="font-semibold text-slate-100 group-hover:text-sky-200">${escapeHtml(it.name)}</span>
-                  ${invBadge}
-                  <span class="px-1.5 py-0.5 rounded bg-terminal-bg border border-terminal-border text-[9px] font-mono text-slate-400">${escapeHtml(it.source)}</span>
-                </div>
-                <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(it.function)}</div>
-                ${calNoteHtml}
-              </td>
-              <td class="py-2.5 px-3 text-center whitespace-nowrap">${spark}</td>
-              <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-100 tabular-nums whitespace-nowrap">${escapeHtml(it.actual_fmt)}</td>
-              <td class="py-2.5 px-3 text-right font-mono text-slate-400 tabular-nums whitespace-nowrap">${escapeHtml(it.previous_fmt)}</td>
-              <td class="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${ist.scoreText}">${escapeHtml(it.delta_fmt)}</td>
-              <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap ${ist.scoreText}">${it.score > 0 ? '+' : ''}${it.score.toFixed(0)}</td>
-              <td class="py-2.5 px-3 whitespace-nowrap">
-                <span class="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${ist.usdBadge}">
-                  ${escapeHtml(it.nfp_signal)}
-                </span>
-              </td>
-            </tr>
-          `;
-        }).join('');
-
-        return `
-          <div class="bg-terminal-surface border border-terminal-border rounded-xl overflow-hidden">
-            <div class="px-4 py-3 bg-terminal-panel border-b border-terminal-border flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <h3 class="text-sm font-bold text-slate-100">${escapeHtml(t.title)}</h3>
-                <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-terminal-bg text-amber-300 border border-terminal-border">
-                  Bobot ${t.weight_pct}%
-                </span>
-              </div>
-              <div class="text-xs font-mono">
-                <span class="text-slate-400">Skor Grup:</span>
-                <span class="font-bold ${tst.scoreText} tabular-nums">${t.score > 0 ? '+' : ''}${t.score.toFixed(1)}</span>
-              </div>
-            </div>
-            <div class="overflow-x-auto custom-scroll">
-              <table class="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr class="border-b border-terminal-border text-slate-400 font-mono text-[11px] uppercase bg-terminal-bg/40">
-                    <th class="py-2.5 px-3 text-center w-10">No</th>
-                    <th class="py-2.5 px-3 min-w-[260px]">Nama Data &amp; Fungsi (Klik untuk Grafik)</th>
-                    <th class="py-2.5 px-3 text-center whitespace-nowrap">Tren</th>
-                    <th class="py-2.5 px-3 text-right whitespace-nowrap">Actual</th>
-                    <th class="py-2.5 px-3 text-right whitespace-nowrap">Previous</th>
-                    <th class="py-2.5 px-3 text-right whitespace-nowrap">Delta</th>
-                    <th class="py-2.5 px-3 text-right whitespace-nowrap">Skor</th>
-                    <th class="py-2.5 px-3 whitespace-nowrap">Arah NFP</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-terminal-border/60">${rows}</tbody>
-              </table>
-            </div>
-          </div>
-        `;
-      }).join('');
+      renderProbabilityBuckets('nfpBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Rentang NFP', 'amber');
+      document.getElementById('nfpTiersContainer').innerHTML = [tiers.utama, tiers.konfirmasi, tiers.tambahan]
+        .map(t => renderStrictTierTableHtml(t, 'NFP_ITEM', 'Arah NFP')).join('');
     }
+
+    async function loadCpiPredictor(forceRefresh = false) {
+      cpiLoading = true;
+      try {
+        const url = forceRefresh ? `/api/cpi-predictor?refresh=true&_t=${Date.now()}` : '/api/cpi-predictor';
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        latestCpiData = await resp.json();
+        renderCpiPredictor(latestCpiData);
+      } catch (err) {
+        document.getElementById('cpiEstimateSummary').textContent = `Gagal memuat model CPI: ${err.message}`;
+      } finally {
+        cpiLoading = false;
+      }
+    }
+
+    function renderCpiPredictor(data) {
+      const { meta, estimate, tiers } = data;
+      document.getElementById('cpiMetaBadge').textContent =
+        `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • CPI Terakhir: ${meta.latest_official_cpi_yoy}%`;
+      document.getElementById('cpiEstimateSummary').textContent = estimate.summary;
+      document.getElementById('cpiPointEstimate').textContent = `~${estimate.point_estimate_pct.toFixed(2)}%`;
+      document.getElementById('cpiConfidenceBand').textContent = `Rentang: ${estimate.confidence_band}`;
+
+      const sc = estimate.cpi_composite_score;
+      const scEl = document.getElementById('cpiCompositeScoreVal');
+      scEl.textContent = `${sc > 0 ? '+' : ''}${sc.toFixed(1)}`;
+      scEl.className = `text-2xl sm:text-3xl font-mono font-bold tabular-nums mt-0.5 ${sc >= 12 ? 'text-emerald-400' : sc <= -12 ? 'text-rose-400' : 'text-amber-300'}`;
+      document.getElementById('cpiCountsLabel').textContent = `${estimate.counts.hot} Panas / ${estimate.counts.cool} Dingin / ${estimate.counts.waiting} Tunggu`;
+
+      renderProbabilityBuckets('cpiBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Rentang CPI YoY', 'rose');
+      document.getElementById('cpiTiersContainer').innerHTML = [tiers.utama, tiers.tambahan]
+        .map(t => renderStrictTierTableHtml(t, 'CPI_ITEM', 'Tekanan Inflasi')).join('');
+    }
+
+    async function loadFomcGdpPredictor(forceRefresh = false) {
+      fomcLoading = true;
+      try {
+        const url = forceRefresh ? `/api/fomc-gdp-predictor?refresh=true&_t=${Date.now()}` : '/api/fomc-gdp-predictor';
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        latestFomcData = await resp.json();
+        renderFomcGdpPredictor(latestFomcData);
+      } catch (err) {
+        document.getElementById('fomcTableContainer').innerHTML = `<div class="text-xs text-rose-400 font-mono">Gagal memuat FOMC & GDP: ${escapeHtml(err.message)}</div>`;
+      } finally {
+        fomcLoading = false;
+      }
+    }
+
+    function renderFomcGdpPredictor(data) {
+      const { fomc, gdp } = data;
+      document.getElementById('fomcRatesStrip').innerHTML = `
+        <span class="px-2.5 py-1 rounded bg-terminal-panel border border-terminal-border text-slate-300">Fed Funds: <strong class="text-white">${escapeHtml(fomc.fed_funds_rate)}</strong></span>
+        <span class="px-2.5 py-1 rounded bg-terminal-panel border border-terminal-border text-sky-300">US2Y: <strong>${escapeHtml(fomc.us2y_yield)}</strong></span>
+      `;
+      renderProbabilityBuckets('fomcBucketsGrid', fomc.buckets, fomc.most_likely?.key, 'Keputusan FOMC', 'purple');
+      document.getElementById('fomcTableContainer').innerHTML = renderStrictTierTableHtml({
+        title: 'Indikator Resmi Penentu Kebijakan FOMC (6 Seri FRED)',
+        score: fomc.score,
+        items: fomc.items,
+      }, 'FOMC_ITEM', 'Arah FOMC');
+
+      document.getElementById('gdpPointEstimate').textContent = `~${gdp.point_estimate_pct.toFixed(2)}%`;
+      renderProbabilityBuckets('gdpBucketsGrid', gdp.buckets, gdp.most_likely?.key, 'Rentang GDP QoQ', 'teal');
+      document.getElementById('gdpTableContainer').innerHTML = renderStrictTierTableHtml({
+        title: 'Indikator Resmi Pertumbuhan GDP AS (5 Seri FRED)',
+        score: gdp.score,
+        items: gdp.items,
+      }, 'GDP_ITEM', 'Arah GDP');
+    }
+
+    // Hook refresh button so it refreshes ALL loaded labs with fresh data
+    const _origLoadMacroData = loadMacroData;
+    loadMacroData = async function(forceRefresh = false) {
+      await _origLoadMacroData(forceRefresh);
+      if (forceRefresh) {
+        if (latestNfpData || activeMenuTab === 'nfp') loadNfpPredictor(true);
+        if (latestCpiData || activeMenuTab === 'cpi') loadCpiPredictor(true);
+        if (latestFomcData || activeMenuTab === 'fomc') loadFomcGdpPredictor(true);
+      }
+    };
+
+    // Auto-refresh automatically when a scheduled High-Impact event hits release time!
+    const _origStartCountdown = startCountdown;
+    startCountdown = function(nextEvent) {
+      _origStartCountdown(nextEvent);
+      if (nextEvent && nextEvent.timestamp && autoRefreshScheduledForTs !== nextEvent.timestamp) {
+        const msUntil = (nextEvent.timestamp * 1000) - Date.now();
+        if (msUntil > 0 && msUntil < 6 * 3600 * 1000) {
+          autoRefreshScheduledForTs = nextEvent.timestamp;
+          setTimeout(() => {
+            showToast(`⏰ ${nextEvent.title} rilis! Menarik data terbaru...`);
+            loadMacroData(true);
+          }, msUntil + 5000);
+          setTimeout(() => loadMacroData(true), msUntil + 25000);
+        }
+      }
+    };
 
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape') {
@@ -1910,7 +2157,6 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       loadMacroData(false).then(() => {
-        // Preload NFP 16-indicator lab quietly in background so switching tabs is instant
         if (!latestNfpData && !nfpLoading) loadNfpPredictor(false);
       });
     });

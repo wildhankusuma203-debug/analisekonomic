@@ -552,8 +552,18 @@ def signal_from_score(score: float) -> Dict[str, str]:
 _FRED_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _CALENDAR_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
 _MARKET_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
-CACHE_TTL_SECONDS = 300.0
-MARKET_CACHE_TTL_SECONDS = 60.0
+CACHE_TTL_SECONDS = 60.0
+MARKET_CACHE_TTL_SECONDS = 45.0
+
+
+def _is_valid_number(raw: Any) -> bool:
+    if raw in (None, "", ".", "NaN", "nan", "None"):
+        return False
+    try:
+        v = float(raw)
+        return math.isfinite(v)
+    except (TypeError, ValueError):
+        return False
 
 
 async def fetch_fred_series(
@@ -587,7 +597,7 @@ async def fetch_fred_series(
 
             observations = [
                 obs for obs in payload.get("observations", [])
-                if obs.get("value") not in (None, "", ".")
+                if _is_valid_number(obs.get("value"))
             ]
             if len(observations) < 2:
                 raise ValueError(f"Insufficient valid observations for {series_id}")
@@ -1545,7 +1555,7 @@ async def get_macro_data(
     cache_header = (
         "no-store, no-cache, must-revalidate"
         if refresh
-        else "s-maxage=300, stale-while-revalidate=600"
+        else "s-maxage=60, stale-while-revalidate=60"
     )
     return JSONResponse(
         content=payload,
@@ -1554,57 +1564,10 @@ async def get_macro_data(
 
 
 # =====================================================================
-# 16-INDICATOR NFP PREDICTOR & NUMERIC RANGE ESTIMATOR (<50K..>150K)
+# STRICT VALID-ONLY / WAIT-FOR-RELEASE ENGINE FOR HIGH-IMPACT LABS
+# (NFP 16 Indikator • CPI 14 Indikator • FOMC & GDP)
 # =====================================================================
-NFP_EXTRA_FRED_SERIES: List[Dict[str, Any]] = [
-    {
-        "series_id": "USPRIV",
-        "name": "Total Private Payrolls (MoM — Proxy ADP)",
-        "short_name": "Private Payrolls",
-        "cluster": "nfp_extra",
-        "cluster_label": "NFP Utama",
-        "units": "chg",
-        "direction": 1,
-        "weight": 20,
-        "scale": 60.0,
-        "display_format": "K_raw",
-        "frequency": "Bulanan",
-        "target_line": 120.0,
-        "description": "Pertumbuhan pekerjaan sektor swasta resmi BLS (padanan/proxy ADP Non-Farm).",
-        "education": "Mengukur penambahan tenaga kerja sektor swasta AS. Jika kalender ADP minggu ini sudah rilis, sistem memadukan rilis ADP aktual dengan tren USPRIV.",
-    },
-    {
-        "series_id": "SRVPRD",
-        "name": "Service-Providing Employment (MoM — Proxy ISM Services)",
-        "short_name": "Services Emp.",
-        "cluster": "nfp_extra",
-        "cluster_label": "NFP Utama",
-        "units": "chg",
-        "direction": 1,
-        "weight": 18,
-        "scale": 55.0,
-        "display_format": "K_raw",
-        "frequency": "Bulanan",
-        "target_line": 100.0,
-        "description": "Pertumbuhan tenaga kerja sektor jasa (>80% tenaga kerja AS).",
-        "education": "Sektor jasa adalah penyumbang lapangan kerja terbesar di NFP. Dipadukan dengan rilis ISM Services PMI dari kalender USD minggu ini.",
-    },
-    {
-        "series_id": "MANEMP",
-        "name": "Manufacturing Employment (MoM — Proxy ISM Mfg)",
-        "short_name": "Mfg Employment",
-        "cluster": "nfp_extra",
-        "cluster_label": "NFP Utama",
-        "units": "chg",
-        "direction": 1,
-        "weight": 12,
-        "scale": 15.0,
-        "display_format": "K_raw",
-        "frequency": "Bulanan",
-        "target_line": 0.0,
-        "description": "Perubahan lapangan kerja sektor manufaktur AS.",
-        "education": "Sektor manufaktur sangat sensitif terhadap siklus suku bunga. Dipadukan dengan rilis ISM Manufacturing PMI dari kalender USD.",
-    },
+NFP_OFFICIAL_FRED_SERIES: List[Dict[str, Any]] = [
     {
         "series_id": "JTSHIL",
         "name": "JOLTS Hires",
@@ -1636,38 +1599,6 @@ NFP_EXTRA_FRED_SERIES: List[Dict[str, Any]] = [
         "target_line": None,
         "description": "Jumlah pekerja yang mengundurkan diri secara sukarela (dalam juta).",
         "education": "Pekerja hanya berani resign jika yakin mudah mendapat kerja baru dengan gaji lebih tinggi. JOLTS Quits naik = pasar kerja sangat kuat (Hawkish).",
-    },
-    {
-        "series_id": "JTSLDL",
-        "name": "JOLTS Layoffs & Discharges (Proxy Challenger)",
-        "short_name": "Layoffs / PHK",
-        "cluster": "nfp_extra",
-        "cluster_label": "NFP Konfirmasi",
-        "units": "lin",
-        "direction": -1,  # Inversi: PHK naik = NFP lemah
-        "weight": 18,
-        "scale": 120.0,
-        "display_format": "M_div1000",
-        "frequency": "Bulanan",
-        "target_line": None,
-        "description": "Data resmi PHK & pemberhentian kerja AS (Inversi: naik = risiko NFP turun).",
-        "education": "Bersifat INVERSI: lonjakan PHK resmi (dan Challenger Job Cuts) merupakan sinyal peringatan dini melemahnya angka NFP.",
-    },
-    {
-        "series_id": "AWHAETP",
-        "name": "Avg Weekly Hours Private (Proxy Hiring Plans)",
-        "short_name": "Weekly Hours",
-        "cluster": "nfp_extra",
-        "cluster_label": "NFP Konfirmasi",
-        "units": "lin",
-        "direction": 1,
-        "weight": 14,
-        "scale": 0.15,
-        "display_format": "pts",
-        "frequency": "Bulanan",
-        "target_line": 34.3,
-        "description": "Rata-rata jam kerja mingguan sektor swasta — leading indicator perekrutan.",
-        "education": "Perusahaan selalu menaikkan jam kerja staf yang ada sebelum merekrut karyawan baru (dan memangkas jam kerja sebelum PHK).",
     },
     {
         "series_id": "IHLIDXUS",
@@ -1703,7 +1634,7 @@ NFP_EXTRA_FRED_SERIES: List[Dict[str, Any]] = [
     },
     {
         "series_id": "GACDFSA066MSFRBPHI",
-        "name": "Philly Fed Business Activity (Proxy Regional Fed)",
+        "name": "Philly Fed Business Activity (Regional Fed)",
         "short_name": "Regional Fed",
         "cluster": "nfp_extra",
         "cluster_label": "NFP Tambahan",
@@ -1716,6 +1647,204 @@ NFP_EXTRA_FRED_SERIES: List[Dict[str, Any]] = [
         "target_line": 0.0,
         "description": "Survei aktivitas & ketenagakerjaan manufaktur regional Philadelphia Fed.",
         "education": "Survei Regional Fed (Philly, Empire State, Richmond, Dallas) dirilis lebih awal tiap bulan dan memberi petunjuk arah ISM & NFP.",
+    },
+]
+
+CPI_OFFICIAL_FRED_SERIES: List[Dict[str, Any]] = [
+    {
+        "series_id": "IR",
+        "name": "Import Price Index (YoY)",
+        "short_name": "Import Prices YoY",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Utama",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 18,
+        "scale": 1.2,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 0.0,
+        "description": "Perubahan tahunan harga barang impor AS (tekanan inflasi dari luar negeri).",
+        "education": "Kenaikan harga barang impor langsung meningkatkan biaya ritel dan komponen inti CPI barang dalam 1-2 bulan.",
+    },
+    {
+        "series_id": "ECIWAG",
+        "name": "Employment Cost Index — Wages (YoY)",
+        "short_name": "ECI Wages YoY",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Utama",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 18,
+        "scale": 0.30,
+        "display_format": "pct",
+        "frequency": "Kuartalan",
+        "target_line": 3.5,
+        "description": "Indeks biaya tenaga kerja resmi BLS (acuan favorit The Fed untuk inflasi upah).",
+        "education": "ECI mengukur biaya gaji & tunjangan perusahaan secara akurat tanpa distorsi komposisi pekerjaan. ECI panas = inflasi jasa sulit turun.",
+    },
+    {
+        "series_id": "GASREGW",
+        "name": "US Regular Gasoline Prices (Weekly)",
+        "short_name": "Gasoline Price",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Utama",
+        "units": "lin",
+        "direction": 1,
+        "weight": 15,
+        "scale": 0.15,
+        "display_format": "pts",
+        "frequency": "Mingguan",
+        "target_line": 3.2,
+        "description": "Harga bensin ritel AS mingguan (USD/galon) — pendorong langsung Headline CPI.",
+        "education": "Perubahan harga bensin mingguan memiliki korelasi sangat tinggi terhadap komponen energi pada Headline CPI bulanan.",
+    },
+    {
+        "series_id": "EXPINF1YR",
+        "name": "1-Year Expected Inflation (Fed Model)",
+        "short_name": "1Y Expected Infl.",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "lin",
+        "direction": 1,
+        "weight": 15,
+        "scale": 0.15,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 2.0,
+        "description": "Ekspektasi inflasi 1 tahun ke depan (Federal Reserve Inflation Expectations).",
+        "education": "Menggabungkan ekspektasi pasar obligasi, survei konsumen, dan profesional untuk membaca ekspektasi inflasi jangka pendek.",
+    },
+    {
+        "series_id": "MICH",
+        "name": "Michigan 1Y Inflation Expectations",
+        "short_name": "UoM Infl. Exp.",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "lin",
+        "direction": 1,
+        "weight": 15,
+        "scale": 0.25,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 2.5,
+        "description": "Ekspektasi inflasi 1 tahun konsumen AS (University of Michigan).",
+        "education": "Dipantau ketat oleh FOMC. Lonjakan ekspektasi inflasi konsumen dapat memicu spiral kenaikan upah-harga.",
+    },
+    {
+        "series_id": "CUSR0000SEHA",
+        "name": "Rent of Primary Residence (YoY)",
+        "short_name": "CPI Rent YoY",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 16,
+        "scale": 0.25,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 3.0,
+        "description": "Inflasi sewa tempat tinggal utama (komponen terbesar Shelter di CPI).",
+        "education": "Biaya sewa/tempat tinggal menyumbang lebih dari 30% bobot Headline CPI dan ~40% Core CPI.",
+    },
+    {
+        "series_id": "CUSR0000SEHC",
+        "name": "Owners' Equivalent Rent (YoY)",
+        "short_name": "OER Shelter YoY",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 16,
+        "scale": 0.25,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 3.0,
+        "description": "Tekanan biaya sewa ekuivalen pemilik rumah (komponen inti Shelter CPI).",
+        "education": "Pendinginan OER dan sewa penyewa baru adalah kunci utama agar Core CPI turun kembali ke target 2% The Fed.",
+    },
+    {
+        "series_id": "PALLFNFINDEXM",
+        "name": "Global Commodity Price Index (YoY)",
+        "short_name": "Commodity Prices",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 12,
+        "scale": 4.0,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 0.0,
+        "description": "Indeks harga komoditas global (IMF/FRED) — indikator awal biaya bahan baku.",
+        "education": "Kenaikan harga komoditas global (energi, logam, pangan) menekan margin produsen dan merembet ke PPI/CPI.",
+    },
+    {
+        "series_id": "TSIFRGHT",
+        "name": "Freight Transportation Services Index (YoY)",
+        "short_name": "Freight / Shipping",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 12,
+        "scale": 2.0,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 0.0,
+        "description": "Indeks volume & tekanan logistik/pengiriman barang AS (US DOT).",
+        "education": "Lonjakan aktivitas & biaya pengiriman/logistik menjadi sinyal bottleneck rantai pasok yang mendorong inflasi barang.",
+    },
+]
+
+FOMC_GDP_EXTRA_SERIES: List[Dict[str, Any]] = [
+    {
+        "series_id": "DFF",
+        "name": "Federal Funds Effective Rate",
+        "short_name": "Fed Funds Rate",
+        "cluster": "fomc_extra",
+        "cluster_label": "FOMC Policy",
+        "units": "lin",
+        "direction": 1,
+        "weight": 20,
+        "scale": 0.25,
+        "display_format": "pct",
+        "frequency": "Harian",
+        "target_line": None,
+        "description": "Suku bunga acuan efektif The Fed saat ini.",
+        "education": "Suku bunga acuan resmi bank sentral AS. Perbandingan Fed Funds Rate terhadap US2Y Yield (DGS2) menunjukkan arah ekspektasi pemangkasan/kenaikan suku bunga pasar.",
+    },
+    {
+        "series_id": "T10Y2Y",
+        "name": "US Yield Curve Spread (10Y - 2Y)",
+        "short_name": "10Y-2Y Spread",
+        "cluster": "fomc_extra",
+        "cluster_label": "FOMC Policy",
+        "units": "lin",
+        "direction": 1,
+        "weight": 15,
+        "scale": 0.20,
+        "display_format": "pct_signed",
+        "frequency": "Harian",
+        "target_line": 0.0,
+        "description": "Selisih yield US 10Y dikurangi US 2Y — indikator klasik siklus resesi & kebijakan Fed.",
+        "education": "Kurva negatif (inversi) menandakan kebijakan sangat ketat; steepening cepat karena US2Y anjlok menandakan pasar mem-price-in Rate Cut agresif.",
+    },
+    {
+        "series_id": "GDPC1",
+        "name": "US Real GDP Growth (QoQ Annualized)",
+        "short_name": "Real GDP QoQ",
+        "cluster": "fomc_extra",
+        "cluster_label": "GDP Growth",
+        "units": "pca",
+        "direction": 1,
+        "weight": 25,
+        "scale": 1.0,
+        "display_format": "pct",
+        "frequency": "Kuartalan",
+        "target_line": 2.0,
+        "description": "Pertumbuhan PDB riil AS tahunan per kuartal (resmi BEA/FRED).",
+        "education": "Ukuran utama pertumbuhan ekonomi AS. GDP di atas 2.5% memberi ruang Fed tetap Hawkish; GDP di bawah 1.5% memicu kekhawatiran perlambatan (Bullish XAUUSD).",
     },
 ]
 
@@ -1732,7 +1861,7 @@ def _match_calendar_event(events: List[Dict[str, Any]], keywords: List[str]) -> 
     return None
 
 
-def _build_nfp_item(
+def _build_strict_indicator_item(
     no: int,
     tier: str,
     name: str,
@@ -1740,64 +1869,175 @@ def _build_nfp_item(
     fred_item: Optional[Dict[str, Any]],
     cal_event: Optional[Dict[str, Any]],
     source_label: str,
+    calendar_only: bool = False,
     is_inverse: bool = False,
+    signal_pos_label: str = "Pro-Kuat",
+    signal_neg_label: str = "Pro-Lemah",
 ) -> Dict[str, Any]:
-    # Start with FRED data if available
-    score = fred_item["score"] if (fred_item and fred_item["status"] == "ok") else 0.0
-    actual_fmt = fred_item["actual_fmt"] if (fred_item and fred_item["status"] == "ok") else "-"
-    prev_fmt = fred_item["previous_fmt"] if (fred_item and fred_item["status"] == "ok") else "-"
-    delta_fmt = fred_item["delta_fmt"] if (fred_item and fred_item["status"] == "ok") else "-"
-    date_str = fred_item["date"] if (fred_item and fred_item["status"] == "ok") else "-"
-    history = fred_item.get("history", []) if fred_item else []
-    series_id = fred_item["series_id"] if fred_item else f"NFP_{no}"
-    education = fred_item.get("education", function_desc) if fred_item else function_desc
-    trend_3p = fred_item.get("trend_3p", "-") if fred_item else "-"
-    z_score = fred_item.get("z_score") if fred_item else None
-    target_line = fred_item.get("target_line") if fred_item else None
-
+    """
+    Strict Valid-Only / Wait-For-Release builder:
+    - If calendar_only=True: ONLY scored when calendar actual != '-' (valid release).
+      Otherwise marked 'waiting' (if scheduled this week) or 'waiting_schedule' and excluded from score.
+    - If FRED official series: ONLY scored when status == 'ok' with valid finite latest data.
+      If calendar event for the same indicator ALSO released this week, blend live actual!
+    """
     cal_note = None
+    cal_released = False
+    cal_scheduled_wib = None
+
     if cal_event:
-        cal_actual = cal_event.get("actual", "-")
-        cal_fc = cal_event.get("forecast", "-")
-        cal_prev = cal_event.get("previous", "-")
-        cal_note = f"Kalender Minggu Ini: {cal_event['title']} ({cal_event['wib_date']} • Act: {cal_actual} / Fc: {cal_fc})"
-        # If live calendar event already has an Actual value, blend its surprise into score!
-        if cal_actual != "-":
-            source_label = "Kalender Live + FRED" if fred_item else "Kalender USD Live"
-            if cal_event.get("effect_tone") == "hawkish":
-                score = round(clamp(score * 0.4 + 65.0 * 0.6, -100.0, 100.0), 1)
-            elif cal_event.get("effect_tone") == "dovish":
-                score = round(clamp(score * 0.4 - 65.0 * 0.6, -100.0, 100.0), 1)
-            if not fred_item or fred_item["status"] != "ok":
-                actual_fmt = cal_actual
-                prev_fmt = cal_prev
-                delta_fmt = cal_event.get("delta", "-")
-                date_str = cal_event.get("wib_date", "-")
+        cal_actual = str(cal_event.get("actual", "-") or "-").strip()
+        cal_fc = str(cal_event.get("forecast", "-") or "-").strip()
+        cal_prev = str(cal_event.get("previous", "-") or "-").strip()
+        cal_scheduled_wib = cal_event.get("wib_full", "-")
+        if cal_actual != "-" and parse_calendar_number(cal_actual) is not None:
+            cal_released = True
+            cal_note = f"✅ Rilis Terbaru ({cal_event['wib_date']}): Actual {cal_actual} vs Forecast {cal_fc} (Prev {cal_prev})"
+        else:
+            cal_note = f"⏳ Menunggu Rilis: {cal_event['wib_full']} • Forecast: {cal_fc} | Prev: {cal_prev}"
+
+    # Case 1: Calendar-only official indicator (no exact FRED series -> never fake with unrelated proxy!)
+    if calendar_only:
+        if cal_released and cal_event:
+            tone = cal_event.get("effect_tone", "neutral")
+            score = 65.0 if tone == "hawkish" else -65.0 if tone == "dovish" else 0.0
+            sig = signal_from_score(score)
+            return {
+                "no": no,
+                "tier": tier,
+                "series_id": f"CAL_{no}",
+                "name": name,
+                "function": function_desc,
+                "source": "Kalender USD Resmi",
+                "release_status": "released",
+                "release_badge": "RILIS TERBARU",
+                "included_in_score": True,
+                "is_inverse": is_inverse,
+                "date": cal_event.get("wib_date", "-"),
+                "actual_fmt": cal_event.get("actual", "-"),
+                "previous_fmt": cal_event.get("previous", "-"),
+                "delta_fmt": cal_event.get("delta", "-"),
+                "trend_3p": "Rilis Live",
+                "z_score": None,
+                "target_line": None,
+                "score": score,
+                "direction_signal": signal_pos_label if score >= 12 else signal_neg_label if score <= -12 else "In-Line / Netral",
+                "gold_signal": sig["gold_signal"],
+                "tone": sig["tone"],
+                "calendar_note": cal_note,
+                "education": f"{function_desc}. Data diambil langsung dari rilis resmi Kalender USD minggu ini.",
+                "history": [],
+            }
+
+        # Not released yet -> Wait for release! Exclude from score.
+        is_sched = cal_event is not None
+        return {
+            "no": no,
+            "tier": tier,
+            "series_id": f"CAL_{no}",
+            "name": name,
+            "function": function_desc,
+            "source": "Kalender USD (Menunggu Rilis)",
+            "release_status": "waiting" if is_sched else "waiting_schedule",
+            "release_badge": "MENUNGGU RILIS" if is_sched else "BELUM RILIS MINGGU INI",
+            "included_in_score": False,
+            "is_inverse": is_inverse,
+            "date": cal_scheduled_wib if is_sched else "Menunggu Jadwal",
+            "actual_fmt": "Menunggu",
+            "previous_fmt": cal_event.get("previous", "-") if is_sched else "-",
+            "delta_fmt": f"Fc: {cal_event.get('forecast', '-')}" if is_sched else "-",
+            "trend_3p": "Menunggu",
+            "z_score": None,
+            "target_line": None,
+            "score": None,
+            "direction_signal": "⏳ Menunggu Rilis",
+            "gold_signal": "Menunggu Data",
+            "tone": "neutral",
+            "calendar_note": cal_note or "⏳ Belum ada jadwal rilis di minggu ini — tidak dimasukkan ke skor agar data tetap 100% valid.",
+            "education": f"{function_desc}. Sistem hanya memasukkan indikator ini ke perhitungan skor setelah angka Actual resmi dirilis.",
+            "history": [],
+        }
+
+    # Case 2: Official FRED series (optionally enhanced when same-week calendar actual is released)
+    fred_ok = bool(fred_item and fred_item.get("status") == "ok")
+    if not fred_ok and not cal_released:
+        return {
+            "no": no,
+            "tier": tier,
+            "series_id": fred_item["series_id"] if fred_item else f"IND_{no}",
+            "name": name,
+            "function": function_desc,
+            "source": source_label,
+            "release_status": "unavailable",
+            "release_badge": "BELUM TERSEDIA",
+            "included_in_score": False,
+            "is_inverse": is_inverse,
+            "date": "-",
+            "actual_fmt": "N/A",
+            "previous_fmt": "-",
+            "delta_fmt": "-",
+            "trend_3p": "-",
+            "z_score": None,
+            "target_line": None,
+            "score": None,
+            "direction_signal": "⚠️ Data Belum Tersedia",
+            "gold_signal": "Menunggu Data",
+            "tone": "neutral",
+            "calendar_note": cal_note or "Data resmi sedang tidak tersedia — dikecualikan dari skor.",
+            "education": fred_item.get("education", function_desc) if fred_item else function_desc,
+            "history": [],
+        }
+
+    score = float(fred_item["score"]) if fred_ok else 0.0
+    actual_fmt = fred_item["actual_fmt"] if fred_ok else cal_event.get("actual", "-")
+    prev_fmt = fred_item["previous_fmt"] if fred_ok else cal_event.get("previous", "-")
+    delta_fmt = fred_item["delta_fmt"] if fred_ok else cal_event.get("delta", "-")
+    date_str = fred_item["date"] if fred_ok else cal_event.get("wib_date", "-")
+    release_badge = "FRED TERBARU"
+
+    if cal_released and cal_event:
+        release_badge = "RILIS LIVE + FRED"
+        c_tone = cal_event.get("effect_tone", "neutral")
+        if c_tone == "hawkish":
+            score = round(clamp(score * 0.4 + 65.0 * 0.6, -100.0, 100.0), 1)
+        elif c_tone == "dovish":
+            score = round(clamp(score * 0.4 - 65.0 * 0.6, -100.0, 100.0), 1)
 
     sig = signal_from_score(score)
     return {
         "no": no,
         "tier": tier,
-        "series_id": series_id,
+        "series_id": fred_item["series_id"] if fred_item else f"IND_{no}",
         "name": name,
         "function": function_desc,
         "source": source_label,
+        "release_status": "released",
+        "release_badge": release_badge,
+        "included_in_score": True,
         "is_inverse": is_inverse,
         "date": date_str,
         "actual_fmt": actual_fmt,
         "previous_fmt": prev_fmt,
         "delta_fmt": delta_fmt,
-        "trend_3p": trend_3p,
-        "z_score": z_score,
-        "target_line": target_line,
+        "trend_3p": fred_item.get("trend_3p", "-") if fred_ok else "Rilis Live",
+        "z_score": fred_item.get("z_score") if fred_ok else None,
+        "target_line": fred_item.get("target_line") if fred_ok else None,
         "score": score,
-        "nfp_signal": "Pro-NFP Kuat" if score >= 12 else "Pro-NFP Lemah" if score <= -12 else "Netral",
+        "direction_signal": signal_pos_label if score >= 12 else signal_neg_label if score <= -12 else "Netral",
         "gold_signal": sig["gold_signal"],
         "tone": sig["tone"],
         "calendar_note": cal_note,
-        "education": education,
-        "history": history,
+        "education": fred_item.get("education", function_desc) if fred_ok else function_desc,
+        "history": fred_item.get("history", []) if fred_ok else [],
     }
+
+
+def _avg_valid_score(items: List[Dict[str, Any]]) -> Tuple[Optional[float], int, int]:
+    valid = [i["score"] for i in items if i.get("included_in_score") and i.get("score") is not None]
+    waiting = sum(1 for i in items if not i.get("included_in_score"))
+    if not valid:
+        return (None, 0, waiting)
+    return (round(sum(valid) / len(valid), 1), len(valid), waiting)
 
 
 @app.get("/api/nfp-predictor")
@@ -1809,10 +2049,9 @@ async def get_nfp_predictor(
     started = time.perf_counter()
     fred_api_key = os.getenv("FRED_API_KEY", "").strip()
 
-    # Reuse core FRED configs needed for NFP (ICSA, CCSA, JTSJOL, PAYEMS, UNRATE, UMCSENT, INDPRO)
-    core_ids = {"ICSA", "CCSA", "JTSJOL", "PAYEMS", "UNRATE", "UMCSENT", "INDPRO"}
+    core_ids = {"ICSA", "CCSA", "JTSJOL", "PAYEMS", "UMCSENT", "INDPRO"}
     core_cfgs = [c for c in FRED_SERIES_CONFIG if c["series_id"] in core_ids]
-    all_needed = core_cfgs + NFP_EXTRA_FRED_SERIES
+    all_needed = core_cfgs + NFP_OFFICIAL_FRED_SERIES
 
     timeout = httpx.Timeout(8.0, connect=4.0)
     limits = httpx.Limits(max_connections=25, max_keepalive_connections=20)
@@ -1830,159 +2069,158 @@ async def get_nfp_predictor(
     cal_events = calendar_data.get("events", [])
     fred_map: Dict[str, Dict[str, Any]] = {r["series_id"]: r for r in results[1:]}
 
-    # Compute synthetic Conference Board ETI proxy from 5 official FRED components
+    # Synthetic Conference Board ETI from 5 valid official FRED components
     eti_parts = [fred_map.get(sid) for sid in ("ICSA", "TEMPHELPS", "JTSJOL", "INDPRO", "PAYEMS")]
     eti_ok = [p for p in eti_parts if p and p["status"] == "ok"]
     eti_score = round(sum(p["score"] for p in eti_ok) / len(eti_ok), 1) if eti_ok else 0.0
     eti_synthetic = {
         "series_id": "ETI_COMP",
         "actual_fmt": f"{eti_score:+.1f} pts",
-        "previous_fmt": "5 Komponen",
-        "delta_fmt": f"{len(eti_ok)}/5 Aktif",
+        "previous_fmt": "5 Seri Resmi",
+        "delta_fmt": f"{len(eti_ok)}/5 Valid",
         "date": fred_map.get("PAYEMS", {}).get("date", "-"),
         "trend_3p": "Kuat" if eti_score >= 12 else "Lemah" if eti_score <= -12 else "Netral",
         "z_score": None,
         "target_line": 0.0,
         "score": eti_score,
-        "status": "ok" if eti_ok else "error",
-        "education": "Indeks gabungan (Conference Board ETI proxy) yang menyatukan 5 komponen inti ketenagakerjaan: Initial Claims, Temp Help, JOLTS Openings, Industrial Production, dan tren Payrolls.",
+        "status": "ok" if len(eti_ok) >= 3 else "error",
+        "education": "Indeks gabungan tren ketenagakerjaan (Conference Board ETI) dari 5 komponen resmi FRED: Initial Claims, Temp Help, JOLTS Openings, Industrial Production, dan Payrolls.",
         "history": fred_map.get("PAYEMS", {}).get("history", []),
     }
 
-    # Build exact 16 indicators grouped into A (Utama), B (Konfirmasi), C (Tambahan)
     tier_a = [
-        _build_nfp_item(
+        _build_strict_indicator_item(
             1, "utama", "ADP Non-Farm Employment Change",
             "Mengukur pertumbuhan pekerjaan sektor swasta",
-            fred_map.get("USPRIV"),
-            _match_calendar_event(cal_events, ["adp non-farm", "adp"]),
-            "FRED Proxy (USPRIV)", False,
+            None, _match_calendar_event(cal_events, ["adp non-farm", "adp employment"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             2, "utama", "ISM Services Employment Index",
             "Mengukur aktivitas perekrutan sektor jasa",
-            fred_map.get("SRVPRD"),
-            _match_calendar_event(cal_events, ["ism services", "services pmi"]),
-            "FRED Proxy (SRVPRD)", False,
+            None, _match_calendar_event(cal_events, ["ism services"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             3, "utama", "ISM Manufacturing Employment Index",
             "Mengukur aktivitas perekrutan sektor manufaktur",
-            fred_map.get("MANEMP"),
-            _match_calendar_event(cal_events, ["ism manufacturing", "manufacturing pmi"]),
-            "FRED Proxy (MANEMP)", False,
+            None, _match_calendar_event(cal_events, ["ism manufacturing"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             4, "utama", "Initial Jobless Claims",
             "Mengukur jumlah pengajuan tunjangan pengangguran baru",
-            fred_map.get("ICSA"),
-            _match_calendar_event(cal_events, ["unemployment claims", "jobless claims"]),
-            "FRED Resmi (ICSA)", True,
+            fred_map.get("ICSA"), _match_calendar_event(cal_events, ["unemployment claims", "jobless claims"]),
+            "FRED Resmi (ICSA)", calendar_only=False, is_inverse=True,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             5, "utama", "Continuing Jobless Claims",
             "Mengukur jumlah orang yang masih menerima tunjangan pengangguran",
-            fred_map.get("CCSA"),
-            _match_calendar_event(cal_events, ["continuing claims"]),
-            "FRED Resmi (CCSA)", True,
+            fred_map.get("CCSA"), _match_calendar_event(cal_events, ["continuing claims"]),
+            "FRED Resmi (CCSA)", calendar_only=False, is_inverse=True,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             6, "utama", "JOLTS Job Openings",
             "Mengukur jumlah lowongan pekerjaan terbuka AS",
-            fred_map.get("JTSJOL"),
-            _match_calendar_event(cal_events, ["jolts"]),
-            "FRED Resmi (JTSJOL)", False,
+            fred_map.get("JTSJOL"), _match_calendar_event(cal_events, ["jolts"]),
+            "FRED Resmi (JTSJOL)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
     ]
 
     tier_b = [
-        _build_nfp_item(
+        _build_strict_indicator_item(
             7, "konfirmasi", "JOLTS Hires",
             "Mengukur jumlah perekrutan aktual perusahaan AS",
-            fred_map.get("JTSHIL"),
-            None,
-            "FRED Resmi (JTSHIL)", False,
+            fred_map.get("JTSHIL"), None,
+            "FRED Resmi (JTSHIL)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             8, "konfirmasi", "JOLTS Quits",
             "Mengukur jumlah pekerja yang mengundurkan diri sukarela",
-            fred_map.get("JTSQUL"),
-            None,
-            "FRED Resmi (JTSQUL)", False,
+            fred_map.get("JTSQUL"), None,
+            "FRED Resmi (JTSQUL)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             9, "konfirmasi", "Challenger Job Cuts",
             "Mengukur pengumuman rencana PHK perusahaan",
-            fred_map.get("JTSLDL"),
-            _match_calendar_event(cal_events, ["challenger job cuts", "challenger"]),
-            "FRED Proxy (JTSLDL)", True,
+            None, _match_calendar_event(cal_events, ["challenger job cuts", "challenger"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=True,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             10, "konfirmasi", "CB Consumer Confidence – Jobs Plentiful vs Hard to Get",
             "Mengukur persepsi masyarakat terhadap ketersediaan pekerjaan",
-            fred_map.get("UNRATE"),
-            _match_calendar_event(cal_events, ["cb consumer confidence", "consumer confidence"]),
-            "Kalender + UNRATE", True,
+            None, _match_calendar_event(cal_events, ["cb consumer confidence", "consumer confidence"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             11, "konfirmasi", "University of Michigan Employment Expectations",
             "Mengukur ekspektasi masyarakat mengenai pekerjaan",
-            fred_map.get("UMCSENT"),
-            _match_calendar_event(cal_events, ["uom", "michigan"]),
-            "FRED Resmi (UMCSENT)", False,
+            fred_map.get("UMCSENT"), _match_calendar_event(cal_events, ["uom consumer sentiment", "michigan"]),
+            "FRED Resmi (UMCSENT)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             12, "konfirmasi", "NFIB Small Business Hiring Plans",
             "Mengukur rencana perekrutan perusahaan kecil",
-            fred_map.get("AWHAETP"),
-            _match_calendar_event(cal_events, ["nfib"]),
-            "FRED Proxy (AWHAETP)", False,
+            None, _match_calendar_event(cal_events, ["nfib"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
     ]
 
     tier_c = [
-        _build_nfp_item(
+        _build_strict_indicator_item(
             13, "tambahan", "Indeed Job Postings",
             "Mengukur tren lowongan pekerjaan secara mingguan/real-time",
-            fred_map.get("IHLIDXUS"),
-            None,
-            "FRED Resmi (IHLIDXUS)", False,
+            fred_map.get("IHLIDXUS"), None,
+            "FRED Resmi (IHLIDXUS)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             14, "tambahan", "Temporary Help Services Employment",
             "Mengukur perubahan pekerjaan tenaga sementara (indikator pelopor)",
-            fred_map.get("TEMPHELPS"),
-            None,
-            "FRED Resmi (TEMPHELPS)", False,
+            fred_map.get("TEMPHELPS"), None,
+            "FRED Resmi (TEMPHELPS)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             15, "tambahan", "Regional Fed Employment Indexes",
             "Mengukur kondisi ketenagakerjaan berdasarkan survei regional",
             fred_map.get("GACDFSA066MSFRBPHI"),
             _match_calendar_event(cal_events, ["empire state", "philly fed", "richmond", "dallas"]),
-            "FRED Philly Fed", False,
+            "FRED Resmi (Philly Fed)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
-        _build_nfp_item(
+        _build_strict_indicator_item(
             16, "tambahan", "Conference Board Employment Trends Index",
             "Menggabungkan sejumlah indikator untuk membaca tren ketenagakerjaan",
-            eti_synthetic,
-            None,
-            "Komposit 5 Seri FRED", False,
+            eti_synthetic, None,
+            "Komposit 5 Seri FRED", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
     ]
 
-    def _avg_score(items: List[Dict[str, Any]]) -> float:
-        valid = [i["score"] for i in items if i["actual_fmt"] != "-"]
-        return round(sum(valid) / len(valid), 1) if valid else 0.0
+    sa, valid_a, wait_a = _avg_valid_score(tier_a)
+    sb, valid_b, wait_b = _avg_valid_score(tier_b)
+    sc, valid_c, wait_c = _avg_valid_score(tier_c)
 
-    score_a = _avg_score(tier_a)
-    score_b = _avg_score(tier_b)
-    score_c = _avg_score(tier_c)
+    # Re-normalize tier weights across only tiers that have valid released data
+    tier_pairs = [(sa, 0.55), (sb, 0.30), (sc, 0.15)]
+    active_w = sum(w for s, w in tier_pairs if s is not None)
+    nfp_composite = round(
+        clamp(sum(s * w for s, w in tier_pairs if s is not None) / active_w, -100.0, 100.0), 1
+    ) if active_w > 0 else 0.0
 
-    # Weighted 16-indicator NFP Composite Score (Utama 55%, Konfirmasi 30%, Tambahan 15%)
-    nfp_composite = round(clamp(score_a * 0.55 + score_b * 0.30 + score_c * 0.15, -100.0, 100.0), 1)
-
-    # Baseline 3-month average PAYEMS (official NFP MoM)
     payems = fred_map.get("PAYEMS")
     base_nfp_k = 130.0
     latest_nfp_k: Optional[float] = None
@@ -1992,7 +2230,6 @@ async def get_nfp_predictor(
         recent3 = hist_vals[-3:] if len(hist_vals) >= 3 else hist_vals
         base_nfp_k = sum(recent3) / len(recent3)
 
-    # Point estimate & Gaussian 4-bucket probability distribution (sigma = 45K)
     est_nfp_k = round(base_nfp_k + (nfp_composite * 0.90), 0)
     est_low_k = round(est_nfp_k - 30.0, 0)
     est_high_k = round(est_nfp_k + 30.0, 0)
@@ -2005,57 +2242,49 @@ async def get_nfp_predictor(
 
     buckets = [
         {
-            "key": "under_50k",
-            "label": "Di bawah 50K",
-            "range": "< 50K",
+            "key": "under_50k", "label": "Di bawah 50K", "range": "< 50K",
             "probability_pct": round(p_under_50 * 100.0, 1),
             "regime": "Sangat Lemah / Resesi Ringan",
-            "xauusd_impact": "STRONG BULLISH XAUUSD",
-            "dxy_impact": "STRONG BEARISH DXY",
+            "xauusd_impact": "STRONG BULLISH XAUUSD", "dxy_impact": "STRONG BEARISH DXY",
             "tone": "dovish_strong",
         },
         {
-            "key": "50k_100k",
-            "label": "50K – 100K",
-            "range": "50K – 100K",
+            "key": "50k_100k", "label": "50K – 100K", "range": "50K – 100K",
             "probability_pct": round(p_50_100 * 100.0, 1),
             "regime": "Melambat / Pendinginan Kerja",
-            "xauusd_impact": "BULLISH XAUUSD",
-            "dxy_impact": "BEARISH DXY",
+            "xauusd_impact": "BULLISH XAUUSD", "dxy_impact": "BEARISH DXY",
             "tone": "dovish",
         },
         {
-            "key": "100k_150k",
-            "label": "100K – 150K",
-            "range": "100K – 150K",
+            "key": "100k_150k", "label": "100K – 150K", "range": "100K – 150K",
             "probability_pct": round(p_100_150 * 100.0, 1),
             "regime": "Moderat / Dekat Konsensus",
-            "xauusd_impact": "NETRAL / TWO-WAY",
-            "dxy_impact": "NETRAL / KONSOLIDASI",
+            "xauusd_impact": "NETRAL / TWO-WAY", "dxy_impact": "NETRAL / KONSOLIDASI",
             "tone": "neutral",
         },
         {
-            "key": "over_150k",
-            "label": "Di atas 150K",
-            "range": "> 150K",
+            "key": "over_150k", "label": "Di atas 150K", "range": "> 150K",
             "probability_pct": round(p_over_150 * 100.0, 1),
             "regime": "Kuat / Pasar Kerja Ketat",
-            "xauusd_impact": "BEARISH XAUUSD",
-            "dxy_impact": "BULLISH DXY",
+            "xauusd_impact": "BEARISH XAUUSD", "dxy_impact": "BULLISH DXY",
             "tone": "hawkish",
         },
     ]
 
     most_likely = max(buckets, key=lambda b: b["probability_pct"])
     all_16 = tier_a + tier_b + tier_c
-    bullish_nfp_cnt = sum(1 for i in all_16 if i["score"] >= 12)
-    bearish_nfp_cnt = sum(1 for i in all_16 if i["score"] <= -12)
-    neutral_nfp_cnt = len(all_16) - bullish_nfp_cnt - bearish_nfp_cnt
+    valid_items = [i for i in all_16 if i["included_in_score"] and i["score"] is not None]
+    waiting_count = len(all_16) - len(valid_items)
+    strong_cnt = sum(1 for i in valid_items if i["score"] >= 12)
+    weak_cnt = sum(1 for i in valid_items if i["score"] <= -12)
+    neutral_cnt = len(valid_items) - strong_cnt - weak_cnt
 
     elapsed_ms = round((time.perf_counter() - started) * 1000)
     payload = {
         "meta": {
             "total_indicators": 16,
+            "valid_released_count": len(valid_items),
+            "waiting_release_count": waiting_count,
             "elapsed_ms": elapsed_ms,
             "latest_official_nfp_k": round(latest_nfp_k, 0) if latest_nfp_k is not None else None,
             "baseline_3m_avg_k": round(base_nfp_k, 1),
@@ -2067,43 +2296,389 @@ async def get_nfp_predictor(
             "most_likely_bucket": most_likely,
             "buckets": buckets,
             "counts": {
-                "strong": bullish_nfp_cnt,
-                "neutral": neutral_nfp_cnt,
-                "weak": bearish_nfp_cnt,
+                "strong": strong_cnt,
+                "neutral": neutral_cnt,
+                "weak": weak_cnt,
+                "waiting": waiting_count,
             },
             "summary": (
-                f"Berdasarkan 16 indikator pendahulu NFP (Skor {nfp_composite:+.1f}) dan rata-rata 3 bulan NFP resmi ({base_nfp_k:.0f}K), "
-                f"estimasi NFP berada di kisaran {int(est_low_k)}K – {int(est_high_k)}K (titik tengah ~{int(est_nfp_k)}K). "
-                f"Rentang paling mungkin: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
+                f"Hanya memakai {len(valid_items)}/16 data resmi yang sudah rilis valid ({waiting_count} menunggu rilis). "
+                f"Skor NFP {nfp_composite:+.1f} + baseline 3M ({base_nfp_k:.0f}K) mengestimasi NFP di kisaran "
+                f"{int(est_low_k)}K – {int(est_high_k)}K (titik tengah ~{int(est_nfp_k)}K). "
+                f"Zona paling mungkin: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
             ),
         },
         "tiers": {
             "utama": {
                 "title": "A. Indikator Utama (Wajib Dipantau)",
-                "weight_pct": 55,
-                "score": score_a,
-                "items": tier_a,
+                "weight_pct": 55, "score": sa if sa is not None else 0.0,
+                "valid_count": valid_a, "waiting_count": wait_a, "items": tier_a,
             },
             "konfirmasi": {
                 "title": "B. Indikator Konfirmasi (Pendukung)",
-                "weight_pct": 30,
-                "score": score_b,
-                "items": tier_b,
+                "weight_pct": 30, "score": sb if sb is not None else 0.0,
+                "valid_count": valid_b, "waiting_count": wait_b, "items": tier_b,
             },
             "tambahan": {
                 "title": "C. Indikator Tambahan (Pelopor & Tren)",
-                "weight_pct": 15,
-                "score": score_c,
-                "items": tier_c,
+                "weight_pct": 15, "score": sc if sc is not None else 0.0,
+                "valid_count": valid_c, "waiting_count": wait_c, "items": tier_c,
             },
         },
     }
 
-    cache_header = (
-        "no-store, no-cache, must-revalidate"
-        if refresh
-        else "s-maxage=300, stale-while-revalidate=600"
-    )
+    cache_header = "no-store, no-cache, must-revalidate" if refresh else "s-maxage=60, stale-while-revalidate=60"
+    return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
+
+
+@app.get("/api/cpi-predictor")
+@app.get("/cpi-predictor")
+async def get_cpi_predictor(
+    response: Response,
+    refresh: bool = Query(default=False),
+) -> JSONResponse:
+    started = time.perf_counter()
+    fred_api_key = os.getenv("FRED_API_KEY", "").strip()
+
+    core_ids = {"WPSFD49207", "CES0500000003", "CPIAUCSL", "CPILFESL", "T5YIE"}
+    core_cfgs = [c for c in FRED_SERIES_CONFIG if c["series_id"] in core_ids]
+    all_needed = core_cfgs + CPI_OFFICIAL_FRED_SERIES
+
+    timeout = httpx.Timeout(8.0, connect=4.0)
+    limits = httpx.Limits(max_connections=25, max_keepalive_connections=20)
+    semaphore = asyncio.Semaphore(10)
+
+    async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
+        fred_tasks = [
+            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=refresh)
+            for cfg in all_needed
+        ]
+        cal_task = fetch_faireconomy_usd(client, refresh=refresh)
+        results = await asyncio.gather(cal_task, *fred_tasks)
+
+    calendar_data: Dict[str, Any] = results[0]
+    cal_events = calendar_data.get("events", [])
+    fred_map: Dict[str, Dict[str, Any]] = {r["series_id"]: r for r in results[1:]}
+
+    # Exact 14 CPI indicators requested: A. Utama (7), B. Tambahan (7)
+    tier_a = [
+        _build_strict_indicator_item(
+            1, "utama", "PPI (Producer Price Index)",
+            "Mengukur perubahan harga di tingkat produsen",
+            fred_map.get("WPSFD49207"), _match_calendar_event(cal_events, ["ppi", "core ppi"]),
+            "FRED Resmi (WPSFD49207)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            2, "utama", "Import Price Index",
+            "Mengukur perubahan harga barang impor",
+            fred_map.get("IR"), _match_calendar_event(cal_events, ["import prices", "import price"]),
+            "FRED Resmi (IR)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            3, "utama", "ISM Manufacturing Prices Paid",
+            "Mengukur tekanan harga bahan baku manufaktur",
+            None, _match_calendar_event(cal_events, ["ism manufacturing prices"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            4, "utama", "ISM Services Prices Paid",
+            "Mengukur tekanan harga sektor jasa",
+            None, _match_calendar_event(cal_events, ["ism services prices"]),
+            "Kalender USD Resmi", calendar_only=True, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            5, "utama", "Average Hourly Earnings",
+            "Mengukur pertumbuhan upah pekerja",
+            fred_map.get("CES0500000003"), _match_calendar_event(cal_events, ["average hourly earnings"]),
+            "FRED Resmi (CES0500000003)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            6, "utama", "Employment Cost Index (ECI)",
+            "Mengukur biaya tenaga kerja resmi perusahaan AS",
+            fred_map.get("ECIWAG"), _match_calendar_event(cal_events, ["employment cost index"]),
+            "FRED Resmi (ECIWAG)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            7, "utama", "Gasoline Prices / Crude Oil",
+            "Membaca potensi perubahan harga energi",
+            fred_map.get("GASREGW"), _match_calendar_event(cal_events, ["crude oil inventories"]),
+            "FRED Resmi (GASREGW)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+    ]
+
+    tier_b = [
+        _build_strict_indicator_item(
+            8, "tambahan", "NY Fed Inflation Expectations",
+            "Ekspektasi inflasi masyarakat (1-Year Expected Inflation)",
+            fred_map.get("EXPINF1YR"), None,
+            "FRED Resmi (EXPINF1YR)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            9, "tambahan", "Michigan Inflation Expectations",
+            "Ekspektasi inflasi konsumen (University of Michigan)",
+            fred_map.get("MICH"), _match_calendar_event(cal_events, ["uom inflation expectations"]),
+            "FRED Resmi (MICH)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            10, "tambahan", "Consumer Inflation Expectations (1Y & 5Y Breakeven)",
+            "Perkiraan inflasi satu dan beberapa tahun ke depan",
+            fred_map.get("T5YIE"), None,
+            "FRED Resmi (T5YIE)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            11, "tambahan", "Zillow / Primary Rent Index",
+            "Membaca perubahan harga sewa rumah utama",
+            fred_map.get("CUSR0000SEHA"), None,
+            "FRED Resmi (CUSR0000SEHA)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            12, "tambahan", "New Tenant / Owners' Equivalent Rent Index",
+            "Membaca tekanan harga sewa & shelter inti CPI",
+            fred_map.get("CUSR0000SEHC"), None,
+            "FRED Resmi (CUSR0000SEHC)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            13, "tambahan", "Commodity Prices",
+            "Mengukur perubahan harga komoditas global",
+            fred_map.get("PALLFNFINDEXM"), None,
+            "FRED Resmi (PALLFNFINDEXM)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            14, "tambahan", "Shipping / Freight Costs",
+            "Mengukur biaya & tekanan pengiriman barang logistik",
+            fred_map.get("TSIFRGHT"), None,
+            "FRED Resmi (TSIFRGHT)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+    ]
+
+    sa, valid_a, wait_a = _avg_valid_score(tier_a)
+    sb, valid_b, wait_b = _avg_valid_score(tier_b)
+
+    tier_pairs = [(sa, 0.65), (sb, 0.35)]
+    active_w = sum(w for s, w in tier_pairs if s is not None)
+    cpi_composite = round(
+        clamp(sum(s * w for s, w in tier_pairs if s is not None) / active_w, -100.0, 100.0), 1
+    ) if active_w > 0 else 0.0
+
+    # Baseline from latest official Headline CPI YoY (CPIAUCSL)
+    cpi_series = fred_map.get("CPIAUCSL")
+    base_cpi = float(cpi_series["actual"]) if (cpi_series and cpi_series.get("status") == "ok" and cpi_series.get("actual") is not None) else 2.7
+    est_cpi = round(base_cpi + (cpi_composite * 0.0045), 2)
+    est_low = round(est_cpi - 0.15, 2)
+    est_high = round(est_cpi + 0.15, 2)
+    sigma = 0.25
+
+    p_under_23 = _normal_cdf(2.3, est_cpi, sigma)
+    p_23_27 = _normal_cdf(2.7, est_cpi, sigma) - p_under_23
+    p_27_31 = _normal_cdf(3.1, est_cpi, sigma) - _normal_cdf(2.7, est_cpi, sigma)
+    p_over_31 = 1.0 - _normal_cdf(3.1, est_cpi, sigma)
+
+    buckets = [
+        {
+            "key": "under_23", "label": "Di bawah 2.3%", "range": "< 2.3% YoY",
+            "probability_pct": round(p_under_23 * 100.0, 1),
+            "regime": "Disinflasi Kuat (Dekat Target 2%)",
+            "xauusd_impact": "STRONG BULLISH XAUUSD", "dxy_impact": "STRONG BEARISH DXY",
+            "tone": "dovish_strong",
+        },
+        {
+            "key": "23_27", "label": "2.3% – 2.7%", "range": "2.3% – 2.7% YoY",
+            "probability_pct": round(p_23_27 * 100.0, 1),
+            "regime": "Inflasi Melandai / Terkendali",
+            "xauusd_impact": "BULLISH XAUUSD", "dxy_impact": "BEARISH DXY",
+            "tone": "dovish",
+        },
+        {
+            "key": "27_31", "label": "2.7% – 3.1%", "range": "2.7% – 3.1% YoY",
+            "probability_pct": round(p_27_31 * 100.0, 1),
+            "regime": "Inflasi Sticky / Panas Moderat",
+            "xauusd_impact": "BEARISH XAUUSD", "dxy_impact": "BULLISH DXY",
+            "tone": "hawkish",
+        },
+        {
+            "key": "over_31", "label": "Di atas 3.1%", "range": "> 3.1% YoY",
+            "probability_pct": round(p_over_31 * 100.0, 1),
+            "regime": "Inflasi Panas (Higher-for-Longer)",
+            "xauusd_impact": "STRONG BEARISH XAUUSD", "dxy_impact": "STRONG BULLISH DXY",
+            "tone": "hawkish_strong",
+        },
+    ]
+
+    most_likely = max(buckets, key=lambda b: b["probability_pct"])
+    all_14 = tier_a + tier_b
+    valid_items = [i for i in all_14 if i["included_in_score"] and i["score"] is not None]
+    waiting_count = len(all_14) - len(valid_items)
+    hot_cnt = sum(1 for i in valid_items if i["score"] >= 12)
+    cool_cnt = sum(1 for i in valid_items if i["score"] <= -12)
+    neutral_cnt = len(valid_items) - hot_cnt - cool_cnt
+
+    elapsed_ms = round((time.perf_counter() - started) * 1000)
+    payload = {
+        "meta": {
+            "total_indicators": 14,
+            "valid_released_count": len(valid_items),
+            "waiting_release_count": waiting_count,
+            "elapsed_ms": elapsed_ms,
+            "latest_official_cpi_yoy": round(base_cpi, 2),
+        },
+        "estimate": {
+            "cpi_composite_score": cpi_composite,
+            "point_estimate_pct": est_cpi,
+            "confidence_band": f"{est_low:.2f}% – {est_high:.2f}%",
+            "most_likely_bucket": most_likely,
+            "buckets": buckets,
+            "counts": {
+                "hot": hot_cnt,
+                "neutral": neutral_cnt,
+                "cool": cool_cnt,
+                "waiting": waiting_count,
+            },
+            "summary": (
+                f"Menggunakan {len(valid_items)}/14 data resmi valid ({waiting_count} menunggu rilis). "
+                f"Skor tekanan inflasi {cpi_composite:+.1f} + CPI terakhir ({base_cpi:.2f}% YoY) memproyeksikan "
+                f"CPI berikutnya di rentang {est_low:.2f}% – {est_high:.2f}% (titik tengah ~{est_cpi:.2f}%). "
+                f"Zona paling mungkin: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
+            ),
+        },
+        "tiers": {
+            "utama": {
+                "title": "A. Indikator Utama CPI (Wajib Dipantau)",
+                "weight_pct": 65, "score": sa if sa is not None else 0.0,
+                "valid_count": valid_a, "waiting_count": wait_a, "items": tier_a,
+            },
+            "tambahan": {
+                "title": "B. Indikator Tambahan & Konfirmasi CPI",
+                "weight_pct": 35, "score": sb if sb is not None else 0.0,
+                "valid_count": valid_b, "waiting_count": wait_b, "items": tier_b,
+            },
+        },
+    }
+
+    cache_header = "no-store, no-cache, must-revalidate" if refresh else "s-maxage=60, stale-while-revalidate=60"
+    return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
+
+
+@app.get("/api/fomc-gdp-predictor")
+@app.get("/fomc-gdp-predictor")
+async def get_fomc_gdp_predictor(
+    response: Response,
+    refresh: bool = Query(default=False),
+) -> JSONResponse:
+    started = time.perf_counter()
+    fred_api_key = os.getenv("FRED_API_KEY", "").strip()
+
+    core_ids = {"PCEPILFE", "DGS2", "DFII10", "UNRATE", "RSAFS", "INDPRO", "DGORDER", "UMCSENT"}
+    core_cfgs = [c for c in FRED_SERIES_CONFIG if c["series_id"] in core_ids]
+    all_needed = core_cfgs + FOMC_GDP_EXTRA_SERIES
+
+    timeout = httpx.Timeout(8.0, connect=4.0)
+    limits = httpx.Limits(max_connections=25, max_keepalive_connections=20)
+    semaphore = asyncio.Semaphore(10)
+
+    async with httpx.AsyncClient(timeout=timeout, limits=limits, follow_redirects=True) as client:
+        fred_tasks = [
+            fetch_fred_series(client, cfg, fred_api_key, semaphore, refresh=refresh)
+            for cfg in all_needed
+        ]
+        cal_task = fetch_faireconomy_usd(client, refresh=refresh)
+        results = await asyncio.gather(cal_task, *fred_tasks)
+
+    cal_events = results[0].get("events", [])
+    fred_map: Dict[str, Dict[str, Any]] = {r["series_id"]: r for r in results[1:]}
+
+    fomc_items = [
+        _build_strict_indicator_item(1, "fomc", "Core PCE Price Index (YoY)", "Indikator inflasi resmi acuan FOMC (Target 2.0%)", fred_map.get("PCEPILFE"), _match_calendar_event(cal_events, ["core pce"]), "FRED Resmi (PCEPILFE)", False, False, "Pro-Hawkish / Hold", "Pro-Rate Cut"),
+        _build_strict_indicator_item(2, "fomc", "US 2-Year Treasury Yield", "Cerminan langsung ekspektasi suku bunga FOMC pasar obligasi", fred_map.get("DGS2"), None, "FRED Resmi (DGS2)", False, False, "Pro-Hawkish / Hold", "Pro-Rate Cut"),
+        _build_strict_indicator_item(3, "fomc", "Federal Funds Effective Rate", "Suku bunga acuan The Fed aktif saat ini", fred_map.get("DFF"), _match_calendar_event(cal_events, ["federal funds rate", "fomc"]), "FRED Resmi (DFF)", False, False, "Ketat / Tinggi", "Longgar / Turun"),
+        _build_strict_indicator_item(4, "fomc", "US 10Y Real Yield (TIPS)", "Imbal hasil riil obligasi AS — penentu utama XAUUSD", fred_map.get("DFII10"), None, "FRED Resmi (DFII10)", False, False, "Pro-Hawkish / Tekan Gold", "Pro-Dovish / Dukung Gold"),
+        _build_strict_indicator_item(5, "fomc", "Unemployment Rate", "Mandat ganda The Fed (Maximum Employment)", fred_map.get("UNRATE"), _match_calendar_event(cal_events, ["unemployment rate"]), "FRED Resmi (UNRATE)", False, True, "Pasar Kerja Ketat", "Pro-Rate Cut"),
+        _build_strict_indicator_item(6, "fomc", "US Yield Curve (10Y - 2Y)", "Detektor siklus pelonggaran / pengetatan moneter", fred_map.get("T10Y2Y"), None, "FRED Resmi (T10Y2Y)", False, False, "Normalisasi / Kuat", "Inversi / Ketat"),
+    ]
+
+    gdp_items = [
+        _build_strict_indicator_item(1, "gdp", "US Real GDP Growth (QoQ Ann.)", "Pertumbuhan ekonomi riil AS resmi kuartal terakhir", fred_map.get("GDPC1"), _match_calendar_event(cal_events, ["gdp"]), "FRED Resmi (GDPC1)", False, False, "Ekspansi Kuat", "Perlambatan GDP"),
+        _build_strict_indicator_item(2, "gdp", "Retail Sales (MoM)", "Belanja konsumen (~68% komponen GDP AS)", fred_map.get("RSAFS"), _match_calendar_event(cal_events, ["retail sales"]), "FRED Resmi (RSAFS)", False, False, "Konsumsi Kuat", "Konsumsi Lemah"),
+        _build_strict_indicator_item(3, "gdp", "Industrial Production (MoM)", "Output riil sektor manufaktur & industri AS", fred_map.get("INDPRO"), _match_calendar_event(cal_events, ["industrial production"]), "FRED Resmi (INDPRO)", False, False, "Produksi Naik", "Produksi Turun"),
+        _build_strict_indicator_item(4, "gdp", "Durable Goods Orders (MoM)", "Belanja modal (Capex) perusahaan AS", fred_map.get("DGORDER"), _match_calendar_event(cal_events, ["durable goods"]), "FRED Resmi (DGORDER)", False, False, "Capex Kuat", "Capex Lemah"),
+        _build_strict_indicator_item(5, "gdp", "UoM Consumer Sentiment", "Kepercayaan & ekspektasi belanja rumah tangga AS", fred_map.get("UMCSENT"), _match_calendar_event(cal_events, ["uom consumer sentiment"]), "FRED Resmi (UMCSENT)", False, False, "Sentimen Kuat", "Sentimen Lemah"),
+    ]
+
+    fomc_score, fomc_valid, _ = _avg_valid_score(fomc_items)
+    gdp_score, gdp_valid, _ = _avg_valid_score(gdp_items)
+    f_sc = fomc_score if fomc_score is not None else 0.0
+    g_sc = gdp_score if gdp_score is not None else 0.0
+
+    # FOMC Rate Decision 3-Outcome Probabilities (Cut vs Hold vs Hike)
+    # Using spread between DGS2 and DFF + macro score
+    dff_val = fred_map.get("DFF", {}).get("actual")
+    dgs2_val = fred_map.get("DGS2", {}).get("actual")
+    spread_2y_ff = (float(dgs2_val) - float(dff_val)) if (dff_val is not None and dgs2_val is not None) else 0.0
+    rate_signal = (f_sc * 0.6) + clamp(spread_2y_ff * 60.0, -40.0, 40.0)
+
+    p_cut = _normal_cdf(-22.0, rate_signal, 35.0)
+    p_hike = 1.0 - _normal_cdf(38.0, rate_signal, 35.0)
+    p_hold = max(0.0, 1.0 - p_cut - p_hike)
+
+    fomc_buckets = [
+        {"key": "cut", "label": "Rate Cut (-25 bps)", "probability_pct": round(p_cut * 100.0, 1), "xauusd_impact": "STRONG BULLISH XAUUSD", "tone": "dovish_strong"},
+        {"key": "hold", "label": "Hold / Tahan Suku Bunga", "probability_pct": round(p_hold * 100.0, 1), "xauusd_impact": "NETRAL / FOKUS NADA POWELL", "tone": "neutral"},
+        {"key": "hike", "label": "Rate Hike (+25 bps)", "probability_pct": round(p_hike * 100.0, 1), "xauusd_impact": "STRONG BEARISH XAUUSD", "tone": "hawkish_strong"},
+    ]
+    fomc_top = max(fomc_buckets, key=lambda b: b["probability_pct"])
+
+    # GDP Numeric Range Estimator (<1%, 1-2%, 2-3%, >3%)
+    gdp_actual = fred_map.get("GDPC1", {}).get("actual")
+    base_gdp = float(gdp_actual) if gdp_actual is not None else 2.1
+    est_gdp = round(base_gdp + (g_sc * 0.012), 2)
+    p_g1 = _normal_cdf(1.0, est_gdp, 0.75)
+    p_g2 = _normal_cdf(2.0, est_gdp, 0.75) - p_g1
+    p_g3 = _normal_cdf(3.0, est_gdp, 0.75) - _normal_cdf(2.0, est_gdp, 0.75)
+    p_g4 = 1.0 - _normal_cdf(3.0, est_gdp, 0.75)
+
+    gdp_buckets = [
+        {"key": "under_1", "label": "Di bawah 1.0%", "probability_pct": round(p_g1 * 100.0, 1), "xauusd_impact": "STRONG BULLISH XAUUSD", "tone": "dovish_strong"},
+        {"key": "1_2", "label": "1.0% – 2.0%", "probability_pct": round(p_g2 * 100.0, 1), "xauusd_impact": "BULLISH XAUUSD", "tone": "dovish"},
+        {"key": "2_3", "label": "2.0% – 3.0%", "probability_pct": round(p_g3 * 100.0, 1), "xauusd_impact": "NETRAL / PRO-USD RINGAN", "tone": "neutral"},
+        {"key": "over_3", "label": "Di atas 3.0%", "probability_pct": round(p_g4 * 100.0, 1), "xauusd_impact": "BEARISH XAUUSD", "tone": "hawkish"},
+    ]
+    gdp_top = max(gdp_buckets, key=lambda b: b["probability_pct"])
+
+    elapsed_ms = round((time.perf_counter() - started) * 1000)
+    payload = {
+        "meta": {"elapsed_ms": elapsed_ms, "fomc_valid": fomc_valid, "gdp_valid": gdp_valid},
+        "fomc": {
+            "score": f_sc,
+            "fed_funds_rate": f"{dff_val:.2f}%" if dff_val is not None else "N/A",
+            "us2y_yield": f"{dgs2_val:.2f}%" if dgs2_val is not None else "N/A",
+            "most_likely": fomc_top,
+            "buckets": fomc_buckets,
+            "items": fomc_items,
+        },
+        "gdp": {
+            "score": g_sc,
+            "point_estimate_pct": est_gdp,
+            "latest_official_gdp_pct": round(base_gdp, 2),
+            "most_likely": gdp_top,
+            "buckets": gdp_buckets,
+            "items": gdp_items,
+        },
+    }
+
+    cache_header = "no-store, no-cache, must-revalidate" if refresh else "s-maxage=60, stale-while-revalidate=60"
     return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
 
 
@@ -2119,6 +2694,10 @@ async def vercel_rewrite_dispatch(
         return await health_check()
     if route == "nfp-predictor":
         return await get_nfp_predictor(response=response, refresh=refresh)
+    if route == "cpi-predictor":
+        return await get_cpi_predictor(response=response, refresh=refresh)
+    if route == "fomc-gdp-predictor":
+        return await get_fomc_gdp_predictor(response=response, refresh=refresh)
     return await get_macro_data(response=response, refresh=refresh)
 
 
@@ -2128,4 +2707,4 @@ async def serve_local_frontend() -> Any:
     index_path = BASE_DIR / "public" / "index.html"
     if index_path.exists():
         return FileResponse(index_path)
-    return {"message": "MacroPulse API v3.5 is running. Visit /api/macro-data"}
+    return {"message": "MacroPulse API v4.0 is running. Visit /api/macro-data"}

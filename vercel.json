@@ -4,6 +4,8 @@
     { "source": "/api/health", "destination": "/api/index.py?route=health" },
     { "source": "/api/macro-data", "destination": "/api/index.py?route=macro-data" },
     { "source": "/api/nfp-predictor", "destination": "/api/index.py?route=nfp-predictor" },
+    { "source": "/api/cpi-predictor", "destination": "/api/index.py?route=cpi-predictor" },
+    { "source": "/api/fomc-gdp-predictor", "destination": "/api/index.py?route=fomc-gdp-predictor" },
     { "source": "/api/(.*)", "destination": "/api/index.py?route=$1" }
   ]
 }
