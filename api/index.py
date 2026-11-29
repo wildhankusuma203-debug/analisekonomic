@@ -2923,6 +2923,53 @@ async def historical_sync_endpoint(
     }
 
 
+# =====================================================================
+# STAGE 2 — WALK-FORWARD BACKTESTING & INDICATOR CONTRIBUTION ENDPOINTS
+# =====================================================================
+try:
+    from api.backtesting.contribution import analyze_indicator_contributions
+    from api.backtesting.engine import list_saved_backtests, run_walk_forward_backtest
+except ImportError:
+    from backtesting.contribution import analyze_indicator_contributions
+    from backtesting.engine import list_saved_backtests, run_walk_forward_backtest
+
+
+@app.get("/api/backtesting/run")
+@app.get("/backtesting/run")
+async def backtesting_run_endpoint(
+    target_metric: str = Query(default="PAYEMS_MOM"),
+    window_type: str = Query(default="expanding"),
+    rolling_window: int = Query(default=36, ge=12, le=120),
+    min_train: int = Query(default=18, ge=8, le=60),
+    save: bool = Query(default=False),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return run_walk_forward_backtest(
+        db,
+        target_metric=target_metric,
+        window_type=window_type,
+        rolling_window=rolling_window,
+        min_train=min_train,
+        save_results=save,
+    )
+
+
+@app.get("/api/backtesting/results")
+@app.get("/backtesting/results")
+async def backtesting_results_endpoint(limit: int = Query(default=30, ge=1, le=100)) -> Dict[str, Any]:
+    db = get_historical_db()
+    return list_saved_backtests(db, limit=limit)
+
+
+@app.get("/api/backtesting/contribution")
+@app.get("/backtesting/contribution")
+async def backtesting_contribution_endpoint(
+    target_metric: str = Query(default="PAYEMS_MOM"),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return analyze_indicator_contributions(db, target_metric=target_metric)
+
+
 @app.get("/api/index.py")
 @app.get("/api/index")
 @app.get("/api")
@@ -2937,6 +2984,11 @@ async def vercel_rewrite_dispatch(
     limit: int = Query(default=60),
     check_type: Optional[str] = Query(default="ALL"),
     mode: str = Query(default="calendar"),
+    target_metric: str = Query(default="PAYEMS_MOM"),
+    window_type: str = Query(default="expanding"),
+    rolling_window: int = Query(default=36),
+    min_train: int = Query(default=18),
+    save: bool = Query(default=False),
 ) -> Any:
     if route == "health":
         return await health_check()
@@ -2957,6 +3009,18 @@ async def vercel_rewrite_dispatch(
         return await historical_quality_endpoint(check_type=check_type, limit=limit)
     if route == "historical/sync":
         return await historical_sync_endpoint(mode=mode, token=token)
+    if route == "backtesting/run":
+        return await backtesting_run_endpoint(
+            target_metric=target_metric,
+            window_type=window_type,
+            rolling_window=rolling_window,
+            min_train=min_train,
+            save=save,
+        )
+    if route == "backtesting/results":
+        return await backtesting_results_endpoint(limit=limit)
+    if route == "backtesting/contribution":
+        return await backtesting_contribution_endpoint(target_metric=target_metric)
     return await get_macro_data(response=response, refresh=refresh, token=token)
 
 

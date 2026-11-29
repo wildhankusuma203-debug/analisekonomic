@@ -11,6 +11,9 @@
     { "source": "/api/historical/event/(.*)", "destination": "/api/index.py?route=historical/event/$1" },
     { "source": "/api/historical/quality", "destination": "/api/index.py?route=historical/quality" },
     { "source": "/api/historical/sync", "destination": "/api/index.py?route=historical/sync" },
+    { "source": "/api/backtesting/run", "destination": "/api/index.py?route=backtesting/run" },
+    { "source": "/api/backtesting/results", "destination": "/api/index.py?route=backtesting/results" },
+    { "source": "/api/backtesting/contribution", "destination": "/api/index.py?route=backtesting/contribution" },
     { "source": "/api/(.*)", "destination": "/api/index.py?route=$1" }
   ]
 }

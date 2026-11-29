@@ -182,7 +182,10 @@
           📅 Kalender USD
         </button>
         <button id="nav-historical" onclick="switchMenuTab('historical')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-emerald-500/60">
-          📜 Historical Analysis <span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">Tahap 1</span>
+          📜 Historical <span class="ml-1 px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">T1</span>
+        </button>
+        <button id="nav-backtesting" onclick="switchMenuTab('backtesting')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-cyan-500/60">
+          🧪 Backtesting <span class="ml-1 px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 text-[10px]">T2</span>
         </button>
         <button id="nav-simulator" onclick="switchMenuTab('simulator')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
           🎛️ Simulator
@@ -986,6 +989,125 @@
         </section>
       </div>
     </div> <!-- END #tab-historical -->
+
+    <!-- ================================================================ -->
+    <!-- MENU TAB 9: STAGE 2 — WALK-FORWARD BACKTESTING & CONTRIBUTION    -->
+    <!-- ================================================================ -->
+    <div id="tab-backtesting" class="tab-panel hidden space-y-5">
+      <!-- Controls & Summary -->
+      <section class="bg-terminal-surface border border-cyan-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-terminal-border">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">
+                TAHAP 2 • WALK-FORWARD OUT-OF-SAMPLE BACKTESTING
+              </span>
+              <span id="btMetaBadge" class="text-[11px] font-mono text-slate-400">
+                Pilih target event dan jalankan walk-forward backtest
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-100">
+              Backtesting Engine &amp; Historical Indicator Contribution
+            </h2>
+            <p id="btVintageNote" class="text-xs text-slate-400 max-w-3xl">
+              Validasi kronologis murni tanpa random split dan tanpa look-ahead bias (hanya memakai indikator yang dipublikasikan sebelum tanggal rilis event).
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono shrink-0">
+            <select id="btMetricSelect" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
+              <option value="PAYEMS_MOM">NFP Headline (PAYEMS MoM)</option>
+              <option value="CPI_YOY">Headline CPI (YoY)</option>
+              <option value="CORE_CPI_YOY">Core CPI (YoY)</option>
+              <option value="PCE_YOY">Headline PCE (YoY)</option>
+              <option value="CORE_PCE_YOY">Core PCE (YoY)</option>
+              <option value="GDPC1_QOQ">US Real GDP (QoQ Ann.)</option>
+            </select>
+            <select id="btWindowSelect" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
+              <option value="expanding">Expanding Window</option>
+              <option value="rolling">Rolling Window (36)</option>
+            </select>
+            <button id="btnRunBacktest" onclick="runBacktestUI()" class="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold cursor-pointer">
+              Jalankan Backtest
+            </button>
+          </div>
+        </div>
+
+        <div id="btStatusBanner" class="hidden p-3.5 rounded-lg bg-amber-950/40 border border-amber-800/70 text-amber-200 text-xs font-mono"></div>
+
+        <!-- Model vs Baseline Comparison Table -->
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Model / Baseline</th>
+                <th class="py-2.5 px-3 text-right">OOS n</th>
+                <th class="py-2.5 px-3 text-right">MAE</th>
+                <th class="py-2.5 px-3 text-right">RMSE</th>
+                <th class="py-2.5 px-3 text-right">Bias</th>
+                <th class="py-2.5 px-3 text-right">R&sup2;</th>
+                <th class="py-2.5 px-3 text-right">Dir. Acc</th>
+                <th class="py-2.5 px-3 text-right">F1</th>
+                <th class="py-2.5 px-3 text-right">80% Cov.</th>
+                <th class="py-2.5 px-3">vs Baseline</th>
+              </tr>
+            </thead>
+            <tbody id="btModelsTableBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="10" class="py-8 text-center text-slate-400 font-mono">Klik <strong>Jalankan Backtest</strong> untuk mengevaluasi model pada data historis tersimpan.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- OOS Chart + Confusion Matrix -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <section class="lg:col-span-8 bg-terminal-surface border border-terminal-border rounded-xl p-4 space-y-2.5">
+          <h3 class="text-sm font-bold text-slate-100">Out-of-Sample Actual vs Ridge Prediction (Walk-Forward)</h3>
+          <div class="relative h-60 w-full">
+            <canvas id="btOosChart"></canvas>
+          </div>
+        </section>
+
+        <section class="lg:col-span-4 bg-terminal-surface border border-terminal-border rounded-xl p-4 space-y-3">
+          <h3 class="text-sm font-bold text-slate-100">Confusion Matrix Arah (Ridge OOS)</h3>
+          <p class="text-[11px] text-slate-400">Mengukur ketepatan prediksi arah kenaikan/penurunan terhadap nilai rilis sebelumnya.</p>
+          <div id="btConfusionBox" class="grid grid-cols-2 gap-2 font-mono text-xs text-center">
+            <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">TP: --</div>
+            <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">FP: --</div>
+            <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">FN: --</div>
+            <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">TN: --</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Historical Indicator Contribution Table -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 space-y-3">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-slate-100">Historical Indicator Contribution (Korelasi vs Kepentingan Prediktif OOS)</h3>
+          <p id="btNonCausalNote" class="text-xs text-amber-300/90 mt-0.5">
+            Korelasi statistik (Pearson/Spearman) bukan sebab-akibat. Kemampuan prediktif diukur terpisah lewat Ridge Coef, Permutation Importance OOS, dan Incremental OOS MAE Gain.
+          </p>
+        </div>
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Indikator (n)</th>
+                <th class="py-2.5 px-3 text-right">Pearson r</th>
+                <th class="py-2.5 px-3 text-right">Spearman &rho;</th>
+                <th class="py-2.5 px-3 text-center">Lag Terkuat</th>
+                <th class="py-2.5 px-3 text-right">Ridge &beta; (Std)</th>
+                <th class="py-2.5 px-3 text-right">Perm. Imp. (&Delta;MAE)</th>
+                <th class="py-2.5 px-3 text-right">OOS MAE Gain</th>
+                <th class="py-2.5 px-3">Nilai Tambah OOS</th>
+              </tr>
+            </thead>
+            <tbody id="btContribTableBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="8" class="py-8 text-center text-slate-400 font-mono">Jalankan Backtest untuk memuat analisis kontribusi indikator historis.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div> <!-- END #tab-backtesting -->
 
     <footer class="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">
       MacroPulse v4.1 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20 Seri Inti + 3 Lab High-Impact), FairEconomy &amp; Yahoo Finance Live (Gold Futures GC=F) &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
@@ -2010,6 +2132,7 @@
       if (tabKey === 'cpi' && !latestCpiData && !cpiLoading) loadCpiPredictor(false);
       if (tabKey === 'fomc' && !latestFomcData && !fomcLoading) loadFomcGdpPredictor(false);
       if (tabKey === 'historical' && !histTabLoaded) loadHistoricalTab();
+      if (tabKey === 'backtesting' && !btTabLoaded) runBacktestUI();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -2544,6 +2667,242 @@
         btn.disabled = false;
         btn.textContent = orig;
       }
+    }
+
+    // =========================================================================
+    // STAGE 2: WALK-FORWARD BACKTESTING & HISTORICAL INDICATOR CONTRIBUTION
+    // =========================================================================
+    let btTabLoaded = false;
+    let btOosChartInstance = null;
+
+    async function runBacktestUI() {
+      btTabLoaded = true;
+      const metric = document.getElementById('btMetricSelect').value;
+      const winType = document.getElementById('btWindowSelect').value;
+      const btn = document.getElementById('btnRunBacktest');
+      const statusBanner = document.getElementById('btStatusBanner');
+      const modelsBody = document.getElementById('btModelsTableBody');
+      const contribBody = document.getElementById('btContribTableBody');
+
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menjalankan...';
+      statusBanner.classList.add('hidden');
+      modelsBody.innerHTML = '<tr><td colspan="10" class="py-8 text-center text-slate-400 font-mono">Menjalankan walk-forward backtest out-of-sample...</td></tr>';
+      contribBody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400 font-mono">Menghitung korelasi &amp; kontribusi prediktif indikator...</td></tr>';
+
+      try {
+        const [btResp, cResp] = await Promise.all([
+          fetch(`/api/backtesting/run?target_metric=${encodeURIComponent(metric)}&window_type=${encodeURIComponent(winType)}`),
+          fetch(`/api/backtesting/contribution?target_metric=${encodeURIComponent(metric)}`),
+        ]);
+        const btData = await btResp.json();
+        const cData = await cResp.json();
+
+        if (!btResp.ok) throw new Error(btData.detail || `Backtest HTTP ${btResp.status}`);
+        renderBacktestResults(btData);
+        if (cResp.ok) {
+          renderContributionTable(cData);
+        } else {
+          contribBody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-rose-400 font-mono">Gagal memuat kontribusi: ${escapeHtml(cData.detail || cResp.status)}</td></tr>`;
+        }
+      } catch (err) {
+        statusBanner.textContent = `Gagal menjalankan backtest: ${err.message}`;
+        statusBanner.classList.remove('hidden');
+        modelsBody.innerHTML = `<tr><td colspan="10" class="py-6 text-center text-rose-400 font-mono">${escapeHtml(err.message)}</td></tr>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
+
+    function renderBacktestResults(bt) {
+      const statusBanner = document.getElementById('btStatusBanner');
+      const metaBadge = document.getElementById('btMetaBadge');
+      const vintageNote = document.getElementById('btVintageNote');
+      const tbody = document.getElementById('btModelsTableBody');
+      const confBox = document.getElementById('btConfusionBox');
+
+      if (bt.status !== 'ok') {
+        metaBadge.textContent = `${bt.target_metric || '--'} • Data Belum Cukup`;
+        statusBanner.textContent = bt.detail || 'Insufficient Historical Data untuk menjalankan backtesting.';
+        statusBanner.classList.remove('hidden');
+        tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-amber-300 font-mono">${escapeHtml(bt.detail || 'Insufficient Historical Data')}</td></tr>`;
+        confBox.innerHTML = `
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">TP: --</div>
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">FP: --</div>
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">FN: --</div>
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border text-slate-500">TN: --</div>
+        `;
+        if (btOosChartInstance) {
+          btOosChartInstance.destroy();
+          btOosChartInstance = null;
+        }
+        return;
+      }
+
+      const vc = bt.validation_config || {};
+      metaBadge.textContent = `${bt.event_name} • ${vc.window_type.toUpperCase()} • OOS n=${vc.oos_sample_size} (${vc.test_start} → ${vc.test_end}) • ${vc.feature_count} Fitur`;
+      if (bt.vintage_limitation_note) vintageNote.textContent = bt.vintage_limitation_note;
+
+      const fNum = (v, dec = 2) => (v !== null && v !== undefined) ? Number(v).toFixed(dec) : '—';
+      const fPct = (v) => (v !== null && v !== undefined) ? `${Number(v).toFixed(1)}%` : '—';
+
+      tbody.innerHTML = (bt.models || []).map(m => {
+        const isBase = !!m.is_baseline;
+        const rowCls = isBase ? 'bg-terminal-bg/30 text-slate-300' : 'bg-cyan-950/15 text-slate-100';
+        const badgeHtml = isBase
+          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Baseline</span>'
+          : (m.beats_all_baselines
+              ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">✅ Unggul (-${fNum(m.mae_improvement_vs_best_baseline, 2)} MAE)</span>`
+              : `<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-rose-950/60 text-rose-300 border border-rose-800/60">⚠️ Kalah dari Baseline</span>`);
+
+        return `
+          <tr class="${rowCls} hover:bg-terminal-panel/70">
+            <td class="py-2.5 px-3 font-semibold whitespace-nowrap">${escapeHtml(m.model)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${m.sample_size ?? '—'}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums">${fNum(m.mae)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fNum(m.rmse)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${m.mean_bias > 0 ? '+' : ''}${fNum(m.mean_bias)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fNum(m.r_squared, 3)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fPct(m.directional_accuracy_pct)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fPct(m.f1_score_pct)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fPct(m.interval_coverage_pct)}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${badgeHtml}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Confusion matrix for Ridge
+      const ridgeRow = (bt.models || []).find(m => !m.is_baseline) || {};
+      const cm = ridgeRow.confusion_matrix || {};
+      confBox.innerHTML = `
+        <div class="p-3 rounded-lg bg-emerald-950/30 border border-emerald-800/60">
+          <div class="text-[10px] text-emerald-400">TRUE POSITIVE (TP)</div>
+          <div class="text-lg font-bold text-emerald-200 mt-0.5">${cm.tp ?? 0}</div>
+          <div class="text-[10px] text-slate-400">Pred Naik &amp; Actual Naik</div>
+        </div>
+        <div class="p-3 rounded-lg bg-rose-950/30 border border-rose-800/60">
+          <div class="text-[10px] text-rose-400">FALSE POSITIVE (FP)</div>
+          <div class="text-lg font-bold text-rose-200 mt-0.5">${cm.fp ?? 0}</div>
+          <div class="text-[10px] text-slate-400">Pred Naik, Actual Turun</div>
+        </div>
+        <div class="p-3 rounded-lg bg-amber-950/30 border border-amber-800/60">
+          <div class="text-[10px] text-amber-400">FALSE NEGATIVE (FN)</div>
+          <div class="text-lg font-bold text-amber-200 mt-0.5">${cm.fn ?? 0}</div>
+          <div class="text-[10px] text-slate-400">Pred Turun, Actual Naik</div>
+        </div>
+        <div class="p-3 rounded-lg bg-sky-950/30 border border-sky-800/60">
+          <div class="text-[10px] text-sky-400">TRUE NEGATIVE (TN)</div>
+          <div class="text-lg font-bold text-sky-200 mt-0.5">${cm.tn ?? 0}</div>
+          <div class="text-[10px] text-slate-400">Pred Turun &amp; Actual Turun</div>
+        </div>
+      `;
+
+      renderBacktestChart(bt.timeline || [], bt.unit || '');
+    }
+
+    function renderBacktestChart(timeline, unit) {
+      const canvas = document.getElementById('btOosChart');
+      if (!canvas || typeof Chart === 'undefined') return;
+      if (btOosChartInstance) {
+        btOosChartInstance.destroy();
+        btOosChartInstance = null;
+      }
+      if (!timeline.length) return;
+
+      const labels = timeline.map(p => p.reference_period);
+      btOosChartInstance = new Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: `Actual (${unit})`,
+              data: timeline.map(p => p.actual),
+              borderColor: '#f8fafc',
+              backgroundColor: 'rgba(248, 250, 252, 0.1)',
+              borderWidth: 2,
+              pointRadius: 2.5,
+              tension: 0.2,
+            },
+            {
+              label: 'Ridge OOS Prediction',
+              data: timeline.map(p => p.ridge_pred),
+              borderColor: '#22d3ee',
+              borderWidth: 2,
+              pointRadius: 2,
+              tension: 0.2,
+            },
+            {
+              label: 'Previous Baseline',
+              data: timeline.map(p => p.prev_baseline),
+              borderColor: '#64748b',
+              borderDash: [4, 4],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              tension: 0.1,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: '#cbd5e1', font: { family: 'JetBrains Mono', size: 11 } } },
+          },
+          scales: {
+            x: { ticks: { color: '#94a3b8', maxTicksLimit: 10, font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
+            y: { ticks: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: 'rgba(51,65,85,0.35)' } },
+          },
+        },
+      });
+    }
+
+    function renderContributionTable(contrib) {
+      const tbody = document.getElementById('btContribTableBody');
+      const note = document.getElementById('btNonCausalNote');
+      if (contrib.non_causality_disclaimer) note.textContent = contrib.non_causality_disclaimer;
+
+      if (contrib.status !== 'ok' || !(contrib.indicators || []).length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-amber-300 font-mono">${escapeHtml(contrib.detail || 'Insufficient Historical Data untuk analisis kontribusi indikator.')}</td></tr>`;
+        return;
+      }
+
+      const f3 = (v) => (v !== null && v !== undefined) ? `${v > 0 ? '+' : ''}${Number(v).toFixed(3)}` : '—';
+      tbody.innerHTML = contrib.indicators.map(ind => {
+        if (ind.status !== 'ok') {
+          return `
+            <tr class="opacity-70">
+              <td class="py-2.5 px-3 font-semibold text-slate-200">${escapeHtml(ind.name)} <span class="font-mono text-[10px] text-sky-400">(${escapeHtml(ind.series_id)} • n=${ind.sample_size})</span></td>
+              <td colspan="7" class="py-2.5 px-3 font-mono text-amber-300 text-xs">${escapeHtml(ind.status)}</td>
+            </tr>
+          `;
+        }
+        const sc = ind.statistical_correlation || {};
+        const pi = ind.predictive_importance || {};
+        const iv = ind.incremental_oos_value || {};
+        const valBadge = iv.improves_oos
+          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">✅ Menambah Akurasi OOS</span>'
+          : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Tidak Menambah OOS</span>';
+
+        return `
+          <tr class="hover:bg-terminal-panel/70">
+            <td class="py-2.5 px-3">
+              <div class="font-semibold text-slate-100">${escapeHtml(ind.name)}</div>
+              <div class="font-mono text-[10px] text-slate-400">${escapeHtml(ind.series_id)} • n=${ind.sample_size} (${ind.coverage_pct ?? '--'}%)</div>
+            </td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-200">${f3(sc.pearson_r)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-300">${f3(sc.spearman_rho)}</td>
+            <td class="py-2.5 px-3 text-center font-mono text-sky-300">${escapeHtml(sc.strongest_lag || 'lag_0')}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums text-cyan-300">${f3(pi.standardized_ridge_coef)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-200">${f3(pi.oos_permutation_mae_increase)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums ${iv.improves_oos ? 'text-emerald-400' : 'text-slate-400'}">${f3(iv.mae_improvement)}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${valBadge}</td>
+          </tr>
+        `;
+      }).join('');
     }
 
     document.addEventListener('keydown', e => {
