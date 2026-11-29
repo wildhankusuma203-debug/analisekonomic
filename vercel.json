@@ -14,6 +14,8 @@
     { "source": "/api/backtesting/run", "destination": "/api/index.py?route=backtesting/run" },
     { "source": "/api/backtesting/results", "destination": "/api/index.py?route=backtesting/results" },
     { "source": "/api/backtesting/contribution", "destination": "/api/index.py?route=backtesting/contribution" },
+    { "source": "/api/prediction/run", "destination": "/api/index.py?route=prediction/run" },
+    { "source": "/api/prediction/archive", "destination": "/api/index.py?route=prediction/archive" },
     { "source": "/api/(.*)", "destination": "/api/index.py?route=$1" }
   ]
 }

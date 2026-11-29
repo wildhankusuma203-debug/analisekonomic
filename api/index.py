@@ -2970,6 +2970,45 @@ async def backtesting_contribution_endpoint(
     return analyze_indicator_contributions(db, target_metric=target_metric)
 
 
+# =====================================================================
+# STAGE 3 — HISTORICAL-CALIBRATED PREDICTION ENGINE & SNAPSHOT ARCHIVE
+# =====================================================================
+try:
+    from api.prediction.engine import generate_event_prediction, list_prediction_archive
+except ImportError:
+    from prediction.engine import generate_event_prediction, list_prediction_archive
+
+
+@app.get("/api/prediction/run")
+@app.get("/prediction/run")
+async def prediction_run_endpoint(
+    target_metric: str = Query(default="PAYEMS_MOM"),
+    consensus: Optional[float] = Query(default=None),
+    as_of_date: Optional[str] = Query(default=None),
+    event_key: Optional[str] = Query(default=None),
+    save: bool = Query(default=False),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return generate_event_prediction(
+        db,
+        target_metric=target_metric,
+        consensus_override=consensus,
+        as_of_date=as_of_date,
+        upcoming_event_key=event_key,
+        save_snapshot=save,
+    )
+
+
+@app.get("/api/prediction/archive")
+@app.get("/prediction/archive")
+async def prediction_archive_endpoint(
+    target_metric: Optional[str] = Query(default="ALL"),
+    limit: int = Query(default=30, ge=1, le=100),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return list_prediction_archive(db, target_metric=target_metric, limit=limit)
+
+
 @app.get("/api/index.py")
 @app.get("/api/index")
 @app.get("/api")
@@ -2989,6 +3028,9 @@ async def vercel_rewrite_dispatch(
     rolling_window: int = Query(default=36),
     min_train: int = Query(default=18),
     save: bool = Query(default=False),
+    consensus: Optional[float] = Query(default=None),
+    as_of_date: Optional[str] = Query(default=None),
+    event_key: Optional[str] = Query(default=None),
 ) -> Any:
     if route == "health":
         return await health_check()
@@ -3021,6 +3063,16 @@ async def vercel_rewrite_dispatch(
         return await backtesting_results_endpoint(limit=limit)
     if route == "backtesting/contribution":
         return await backtesting_contribution_endpoint(target_metric=target_metric)
+    if route == "prediction/run":
+        return await prediction_run_endpoint(
+            target_metric=target_metric,
+            consensus=consensus,
+            as_of_date=as_of_date,
+            event_key=event_key,
+            save=save,
+        )
+    if route == "prediction/archive":
+        return await prediction_archive_endpoint(target_metric=target_metric, limit=limit)
     return await get_macro_data(response=response, refresh=refresh, token=token)
 
 

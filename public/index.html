@@ -187,6 +187,9 @@
         <button id="nav-backtesting" onclick="switchMenuTab('backtesting')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-cyan-500/60">
           🧪 Backtesting <span class="ml-1 px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 text-[10px]">T2</span>
         </button>
+        <button id="nav-prediction" onclick="switchMenuTab('prediction')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-indigo-500/60">
+          🔮 Prediction <span class="ml-1 px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 text-[10px]">T3</span>
+        </button>
         <button id="nav-simulator" onclick="switchMenuTab('simulator')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
           🎛️ Simulator
         </button>
@@ -1108,6 +1111,167 @@
         </div>
       </section>
     </div> <!-- END #tab-backtesting -->
+
+    <!-- ================================================================ -->
+    <!-- MENU TAB 10: STAGE 3 — HISTORICAL-CALIBRATED PREDICTION ENGINE   -->
+    <!-- ================================================================ -->
+    <div id="tab-prediction" class="tab-panel hidden space-y-5">
+      <!-- Header & Controls -->
+      <section class="bg-terminal-surface border border-indigo-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-terminal-border">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                TAHAP 3 • PRE-RELEASE PREDICTION ENGINE (STATISTICALLY CALIBRATED)
+              </span>
+              <span id="predConfidenceBadge" class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                CONFIDENCE: --
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-100">
+              Historical-Calibrated Prediction Engine &amp; Immutable Pre-Release Archive
+            </h2>
+            <p id="predModelSelectionNote" class="text-xs text-slate-400 max-w-3xl">
+              Prediksi pra-rilis dihitung murni dari koefisien model yang teruji pada Walk-Forward Backtesting Tahap 2 (tanpa bobot manual), lengkap dengan interval ketidakpastian empiris 80%/95% dan dekomposisi kontribusi tiap indikator.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono shrink-0">
+            <select id="predMetricSelect" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
+              <option value="PAYEMS_MOM">NFP Headline (PAYEMS MoM)</option>
+              <option value="CPI_YOY">Headline CPI (YoY)</option>
+              <option value="CORE_CPI_YOY">Core CPI (YoY)</option>
+              <option value="PCE_YOY">Headline PCE (YoY)</option>
+              <option value="CORE_PCE_YOY">Core PCE (YoY)</option>
+              <option value="GDPC1_QOQ">US Real GDP (QoQ Ann.)</option>
+            </select>
+            <input
+              id="predConsensusInput"
+              type="number"
+              step="any"
+              placeholder="Konsensus (opsional)"
+              class="w-40 px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border placeholder:text-slate-500"
+            />
+            <button id="btnRunPrediction" onclick="runPredictionUI(false)" class="px-3.5 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-semibold cursor-pointer">
+              Hitung Prediksi
+            </button>
+            <button id="btnSavePredictionSnapshot" onclick="runPredictionUI(true)" class="px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 text-white font-semibold cursor-pointer">
+              🔒 Simpan Snapshot Pra-Rilis
+            </button>
+          </div>
+        </div>
+
+        <div id="predStatusBanner" class="hidden p-3.5 rounded-lg bg-amber-950/40 border border-amber-800/70 text-amber-200 text-xs font-mono"></div>
+
+        <!-- Top 4 KPI Cards: Point Prediction, 80%/95% Intervals, Directional Probabilities, Completeness -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Point Prediction (Terkalibrasi)</div>
+            <div id="predPointValue" class="text-2xl font-mono font-bold text-indigo-300 tabular-nums">--</div>
+            <div id="predVsPreviousLabel" class="text-[11px] font-mono text-slate-400">Previous: --</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Interval Prediksi Empiris (OOS &sigma;)</div>
+            <div id="predInterval80" class="text-sm font-mono font-bold text-slate-100 tabular-nums">80%: [-- , --]</div>
+            <div id="predInterval95" class="text-xs font-mono text-slate-400 tabular-nums">95%: [-- , --]</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Probabilitas Arah &amp; Kejutan</div>
+            <div id="predProbPrev" class="text-xs font-mono font-bold text-sky-300">P(Di Atas Previous): --%</div>
+            <div id="predProbCons" class="text-xs font-mono text-amber-300">P(Beat Consensus): --</div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-terminal-panel border border-terminal-border space-y-1">
+            <div class="text-[10px] font-mono uppercase text-slate-400">Kelengkapan &amp; Kualitas Model</div>
+            <div id="predCompletenessValue" class="text-sm font-mono font-bold text-emerald-300">-- / -- Indikator (--%)</div>
+            <div id="predOosQualityLabel" class="text-[11px] font-mono text-slate-400">OOS MAE: -- | Dir Acc: --%</div>
+          </div>
+        </div>
+
+        <!-- Model Comparison Strip -->
+        <div id="predModelComparisonStrip" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1 text-xs font-mono"></div>
+      </section>
+
+      <!-- Range Probability Buckets -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-100">Distribusi Probabilitas Rentang Rilis (Empirical OOS Distribution)</h3>
+            <p class="text-xs text-slate-400">Probabilitas setiap rentang angka dihitung dari distribusi residual out-of-sample historis model.</p>
+          </div>
+        </div>
+        <div id="predRangeBucketsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="col-span-full p-4 rounded-xl bg-terminal-panel border border-terminal-border text-slate-400 text-xs font-mono text-center">
+            Klik <strong>Hitung Prediksi</strong> untuk memuat distribusi probabilitas rentang.
+          </div>
+        </div>
+      </section>
+
+      <!-- Feature Decomposition Table (Why the model predicts this number) -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 space-y-3">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-slate-100">Dekomposisi Kontribusi Indikator Terhadap Angka Prediksi</h3>
+          <p id="predInterceptNote" class="text-xs text-slate-400 mt-0.5">
+            Menampilkan bagaimana setiap indikator pra-rilis menggeser prediksi dari rata-rata historisnya (&Delta;z &times; &beta; terstandardisasi).
+          </p>
+        </div>
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Indikator Pendukung</th>
+                <th class="py-2.5 px-3">Status &amp; Tgl Publikasi</th>
+                <th class="py-2.5 px-3 text-right">Nilai Terbaru</th>
+                <th class="py-2.5 px-3 text-right">Mean Historis</th>
+                <th class="py-2.5 px-3 text-right">Z-Score</th>
+                <th class="py-2.5 px-3 text-right">Ridge &beta;</th>
+                <th class="py-2.5 px-3 text-right">Kontribusi Unit</th>
+                <th class="py-2.5 px-3 text-right">Porsi (%)</th>
+                <th class="py-2.5 px-3">Arah Dorongan</th>
+              </tr>
+            </thead>
+            <tbody id="predFeatureContribBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="9" class="py-8 text-center text-slate-400 font-mono">Memuat dekomposisi kontribusi indikator...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Immutable Pre-Release Snapshot Archive & Post-Release Evaluation -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm sm:text-base font-bold text-slate-100">Arsip Snapshot Prediksi Pra-Rilis &amp; Evaluasi Pasca-Rilis</h3>
+            <p class="text-xs text-slate-400">
+              Setiap snapshot disimpan dengan timestamp pra-rilis yang tidak dapat diubah (immutable) dan dievaluasi otomatis terhadap nilai aktual rilis pertama.
+            </p>
+          </div>
+          <button onclick="loadPredictionArchiveUI()" class="px-2.5 py-1 rounded-lg bg-terminal-panel hover:bg-slate-800 text-slate-300 border border-terminal-border text-xs font-mono cursor-pointer">
+            Muat Ulang Arsip
+          </button>
+        </div>
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Snapshot ID &amp; Waktu</th>
+                <th class="py-2.5 px-3">Event Key</th>
+                <th class="py-2.5 px-3 text-right">Prediksi</th>
+                <th class="py-2.5 px-3 text-right">Interval 80%</th>
+                <th class="py-2.5 px-3 text-center">Confidence</th>
+                <th class="py-2.5 px-3 text-right">Actual Rilis</th>
+                <th class="py-2.5 px-3 text-right">Abs Error</th>
+                <th class="py-2.5 px-3">Evaluasi Pasca-Rilis</th>
+              </tr>
+            </thead>
+            <tbody id="predArchiveTableBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="8" class="py-6 text-center text-slate-400 font-mono">Belum ada snapshot prediksi pra-rilis yang disimpan.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div> <!-- END #tab-prediction -->
 
     <footer class="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">
       MacroPulse v4.1 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20 Seri Inti + 3 Lab High-Impact), FairEconomy &amp; Yahoo Finance Live (Gold Futures GC=F) &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
@@ -2133,6 +2297,10 @@
       if (tabKey === 'fomc' && !latestFomcData && !fomcLoading) loadFomcGdpPredictor(false);
       if (tabKey === 'historical' && !histTabLoaded) loadHistoricalTab();
       if (tabKey === 'backtesting' && !btTabLoaded) runBacktestUI();
+      if (tabKey === 'prediction' && !predTabLoaded) {
+        runPredictionUI(false);
+        loadPredictionArchiveUI();
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -2903,6 +3071,226 @@
           </tr>
         `;
       }).join('');
+    }
+
+    // =========================================================================
+    // STAGE 3: HISTORICAL-CALIBRATED PREDICTION ENGINE & SNAPSHOT ARCHIVE
+    // =========================================================================
+    let predTabLoaded = false;
+
+    async function runPredictionUI(saveSnapshot = false) {
+      predTabLoaded = true;
+      const metric = document.getElementById('predMetricSelect').value;
+      const consRaw = (document.getElementById('predConsensusInput').value || '').trim();
+      const btnRun = document.getElementById('btnRunPrediction');
+      const btnSave = document.getElementById('btnSavePredictionSnapshot');
+      const statusBanner = document.getElementById('predStatusBanner');
+
+      const origRun = btnRun.textContent;
+      const origSave = btnSave.textContent;
+      btnRun.disabled = true;
+      btnSave.disabled = true;
+      if (saveSnapshot) {
+        btnSave.textContent = 'Menyimpan Snapshot...';
+      } else {
+        btnRun.textContent = 'Menghitung...';
+      }
+      statusBanner.classList.add('hidden');
+
+      let url = `/api/prediction/run?target_metric=${encodeURIComponent(metric)}&save=${saveSnapshot ? 'true' : 'false'}`;
+      if (consRaw !== '' && !Number.isNaN(Number(consRaw))) {
+        url += `&consensus=${encodeURIComponent(Number(consRaw))}`;
+      }
+
+      try {
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `Prediction HTTP ${resp.status}`);
+        renderPredictionResults(data);
+        if (saveSnapshot && data.snapshot_saved) {
+          showToast(`Snapshot pra-rilis disimpan (${data.snapshot_id})`);
+        }
+        await loadPredictionArchiveUI();
+      } catch (err) {
+        statusBanner.textContent = `Gagal menjalankan Prediction Engine: ${err.message}`;
+        statusBanner.classList.remove('hidden');
+      } finally {
+        btnRun.disabled = false;
+        btnSave.disabled = false;
+        btnRun.textContent = origRun;
+        btnSave.textContent = origSave;
+      }
+    }
+
+    function renderPredictionResults(pred) {
+      const statusBanner = document.getElementById('predStatusBanner');
+      const confBadge = document.getElementById('predConfidenceBadge');
+      const selNote = document.getElementById('predModelSelectionNote');
+      const contribBody = document.getElementById('predFeatureContribBody');
+      const compStrip = document.getElementById('predModelComparisonStrip');
+
+      if (pred.status !== 'ok') {
+        confBadge.textContent = `CONFIDENCE: ${pred.confidence_label || 'INSUFFICIENT DATA'}`;
+        confBadge.className = 'px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-950/70 text-amber-300 border border-amber-700/60';
+        statusBanner.textContent = pred.detail || 'Insufficient Historical Data untuk menghitung prediksi terkalibrasi.';
+        statusBanner.classList.remove('hidden');
+        document.getElementById('predPointValue').textContent = 'Insufficient Data';
+        document.getElementById('predVsPreviousLabel').textContent = 'Jalankan Sync FRED Tahap 1 terlebih dahulu';
+        document.getElementById('predInterval80').textContent = '80%: [-- , --]';
+        document.getElementById('predInterval95').textContent = '95%: [-- , --]';
+        document.getElementById('predProbPrev').textContent = 'P(Di Atas Previous): --';
+        document.getElementById('predProbCons').textContent = 'P(Beat Consensus): --';
+        document.getElementById('predCompletenessValue').textContent = '-- / -- Indikator';
+        document.getElementById('predOosQualityLabel').textContent = 'OOS MAE: --';
+        compStrip.innerHTML = '';
+        renderProbabilityBuckets('predRangeBucketsGrid', [], null, 'Rentang');
+        contribBody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-amber-300 font-mono">${escapeHtml(pred.detail || 'Insufficient Historical Data')}</td></tr>`;
+        return;
+      }
+
+      const conf = pred.confidence || {};
+      const sm = pred.selected_model || {};
+      const dp = pred.directional_probabilities || {};
+      const iv80 = (pred.prediction_intervals && pred.prediction_intervals.interval_80) || {};
+      const iv95 = (pred.prediction_intervals && pred.prediction_intervals.interval_95) || {};
+      const unit = pred.unit || '';
+
+      const confColors = {
+        High: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/70',
+        Moderate: 'bg-amber-950/80 text-amber-300 border-amber-700/70',
+        Low: 'bg-rose-950/80 text-rose-300 border-rose-700/70',
+      };
+      confBadge.textContent = `CONFIDENCE: ${(conf.label || 'LOW').toUpperCase()}`;
+      confBadge.className = `px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${confColors[conf.label] || 'bg-slate-800 text-slate-300 border-slate-700'}`;
+      selNote.textContent = `${sm.selection_note || ''} • ${conf.reason || ''}`;
+
+      const fVal = (v, d = 2) => (v !== null && v !== undefined) ? `${Number(v).toFixed(d)} ${unit}` : '—';
+      const deltaPrev = dp.expected_change_vs_previous || 0;
+      document.getElementById('predPointValue').textContent = fVal(pred.point_prediction, 2);
+      document.getElementById('predVsPreviousLabel').textContent =
+        `Previous (${dp.previous_period || '--'}): ${fVal(dp.previous_actual, 2)} (${deltaPrev >= 0 ? '+' : ''}${Number(deltaPrev).toFixed(2)})`;
+
+      document.getElementById('predInterval80').textContent =
+        `80%: [${Number(iv80.low).toFixed(2)} , ${Number(iv80.high).toFixed(2)}] ${unit}`;
+      document.getElementById('predInterval95').textContent =
+        `95%: [${Number(iv95.low).toFixed(2)} , ${Number(iv95.high).toFixed(2)}] (σ OOS = ${Number(sm.empirical_residual_sigma || 0).toFixed(2)})`;
+
+      document.getElementById('predProbPrev').textContent =
+        `P(Di Atas Previous): ${dp.prob_above_previous_pct}% | P(Di Bawah): ${dp.prob_below_previous_pct}%`;
+      if (dp.consensus_forecast !== null && dp.consensus_forecast !== undefined) {
+        const surp = dp.expected_surprise_vs_consensus || 0;
+        document.getElementById('predProbCons').textContent =
+          `P(Beat Konsensus ${dp.consensus_forecast}): ${dp.prob_above_consensus_pct}% (Surprise: ${surp >= 0 ? '+' : ''}${Number(surp).toFixed(2)})`;
+      } else {
+        document.getElementById('predProbCons').textContent =
+          'Isi kolom Konsensus di atas untuk menghitung P(Beat/Miss Consensus)';
+      }
+
+      document.getElementById('predCompletenessValue').textContent =
+        `${conf.available_indicators}/${conf.total_catalog_indicators} Indikator (${conf.data_completeness_pct}%)`;
+      document.getElementById('predOosQualityLabel').textContent =
+        `OOS MAE: ${sm.oos_mae ?? '--'} | Dir Acc: ${sm.oos_directional_accuracy_pct ?? '--'}% (n=${sm.oos_sample_size ?? '--'})`;
+
+      // Model comparison strip
+      const mc = pred.model_comparison_predictions || {};
+      const stripItems = [
+        ['Ridge (L2)', mc.ridge_l2, 'text-indigo-300'],
+        ['OLS Linear', mc.ols_linear, 'text-sky-300'],
+        ['AR(1) Baseline', mc.ar1_baseline, 'text-slate-200'],
+        ['Previous Naive', mc.previous_naive, 'text-slate-300'],
+        ['Historical Mean', mc.historical_mean, 'text-slate-400'],
+        ['Consensus', mc.consensus_forecast, 'text-amber-300'],
+      ];
+      compStrip.innerHTML = stripItems.map(([lbl, val, cls]) => `
+        <div class="p-2.5 rounded-lg bg-terminal-bg border border-terminal-border">
+          <div class="text-[10px] text-slate-500 uppercase">${escapeHtml(lbl)}</div>
+          <div class="text-xs font-bold mt-0.5 tabular-nums ${cls}">
+            ${val !== null && val !== undefined ? `${Number(val).toFixed(2)} ${escapeHtml(unit)}` : 'Tidak tersedia'}
+          </div>
+        </div>
+      `).join('');
+
+      // Range probability buckets
+      const rp = pred.range_probabilities || {};
+      renderProbabilityBuckets(
+        'predRangeBucketsGrid',
+        rp.buckets || [],
+        rp.most_likely_bucket ? rp.most_likely_bucket.key : null,
+        pred.event_name || 'Rentang',
+        'purple'
+      );
+
+      // Feature decomposition table
+      document.getElementById('predInterceptNote').textContent =
+        `Intercept (Mean Historis Target): ${Number(pred.intercept_historical_mean || 0).toFixed(2)} ${unit} • Setiap baris menunjukkan kontribusi (z_i × β_i) dalam satuan ${unit}.`;
+
+      const f3 = (v) => (v !== null && v !== undefined) ? `${v > 0 ? '+' : ''}${Number(v).toFixed(3)}` : '—';
+      contribBody.innerHTML = (pred.feature_contributions || []).map(fc => {
+        const isAvail = fc.status === 'available';
+        const cVal = fc.contribution_in_target_units || 0;
+        const cCls = !isAvail ? 'text-slate-500' : (cVal > 0 ? 'text-emerald-400' : (cVal < 0 ? 'text-rose-400' : 'text-slate-300'));
+        const statusBadge = isAvail
+          ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">✅ ${escapeHtml(fc.publication_date || 'Valid')}</span>`
+          : `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-slate-800 text-slate-400 border border-slate-700">⏳ Belum Rilis (Netral)</span>`;
+
+        return `
+          <tr class="${isAvail ? 'hover:bg-terminal-panel/70' : 'opacity-65 bg-terminal-bg/30'}">
+            <td class="py-2.5 px-3">
+              <div class="font-semibold text-slate-100">${escapeHtml(fc.name)}</div>
+              <div class="font-mono text-[10px] text-sky-400">${escapeHtml(fc.series_id)}</div>
+            </td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${statusBadge}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-100 tabular-nums">${fc.latest_value !== null && fc.latest_value !== undefined ? Number(fc.latest_value).toFixed(2) : '—'}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-400 tabular-nums">${Number(fc.historical_mean || 0).toFixed(2)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-300 tabular-nums">${f3(fc.z_score)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-indigo-300 tabular-nums">${f3(fc.standardized_beta)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums ${cCls}">${f3(cVal)} ${escapeHtml(unit)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-300 tabular-nums">${Number(fc.relative_share_pct || 0).toFixed(1)}%</td>
+            <td class="py-2.5 px-3 font-mono text-xs ${cCls}">${escapeHtml(fc.direction)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function loadPredictionArchiveUI() {
+      const tbody = document.getElementById('predArchiveTableBody');
+      if (!tbody) return;
+      try {
+        const resp = await fetch('/api/prediction/archive?limit=25');
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `Archive HTTP ${resp.status}`);
+        const snaps = data.snapshots || [];
+        if (!snaps.length) {
+          tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-400 font-mono">Belum ada snapshot prediksi pra-rilis yang disimpan. Klik <strong>Simpan Snapshot Pra-Rilis</strong> untuk merekam prediksi sebelum berita rilis.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = snaps.map(s => {
+          const hasActual = s.actual_first_release !== null && s.actual_first_release !== undefined;
+          const evalBadge = hasActual
+            ? (s.direction_correct === 1
+                ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">✅ Arah Tepat</span>'
+                : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-rose-950/60 text-rose-300 border border-rose-800/60">❌ Arah Meleset</span>')
+            : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-950/60 text-amber-300 border border-amber-800/60">⏳ Menunggu Rilis Aktual</span>';
+
+          return `
+            <tr class="hover:bg-terminal-panel/70">
+              <td class="py-2.5 px-3 font-mono">
+                <div class="font-bold text-indigo-300">${escapeHtml(s.snapshot_id)}</div>
+                <div class="text-[10px] text-slate-400">${escapeHtml((s.created_at || '').slice(0, 19))}</div>
+              </td>
+              <td class="py-2.5 px-3 font-mono text-slate-200">${escapeHtml(s.event_key)}</td>
+              <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-100 tabular-nums">${s.predicted_value !== null ? Number(s.predicted_value).toFixed(2) : '—'}</td>
+              <td class="py-2.5 px-3 text-right font-mono text-slate-300 tabular-nums">[${Number(s.prediction_low || 0).toFixed(2)}, ${Number(s.prediction_high || 0).toFixed(2)}]</td>
+              <td class="py-2.5 px-3 text-center font-mono text-xs text-slate-200">${escapeHtml(s.confidence_label)} (${Number(s.data_completeness_pct || 0).toFixed(0)}%)</td>
+              <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums ${hasActual ? 'text-emerald-300' : 'text-slate-500'}">${hasActual ? Number(s.actual_first_release).toFixed(2) : 'Belum Rilis'}</td>
+              <td class="py-2.5 px-3 text-right font-mono tabular-nums text-slate-300">${s.abs_error !== null && s.abs_error !== undefined ? Number(s.abs_error).toFixed(2) : '—'}</td>
+              <td class="py-2.5 px-3 whitespace-nowrap">${evalBadge}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-rose-400 font-mono">Gagal memuat arsip: ${escapeHtml(err.message)}</td></tr>`;
+      }
     }
 
     document.addEventListener('keydown', e => {
