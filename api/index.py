@@ -3060,6 +3060,53 @@ async def gdp_nowcast_endpoint(
     )
 
 
+# =====================================================================
+# STAGE 5 — MARKET REACTION EVENT STUDY & PRICE SYNC ENDPOINTS
+# =====================================================================
+try:
+    from api.market_reaction.collector import ingest_market_prices_fred, ingest_market_prices_yahoo
+    from api.market_reaction.event_study import run_market_reaction_study
+except ImportError:
+    from market_reaction.collector import ingest_market_prices_fred, ingest_market_prices_yahoo
+    from market_reaction.event_study import run_market_reaction_study
+
+
+@app.get("/api/market-reaction/study")
+@app.get("/market-reaction/study")
+async def market_reaction_study_endpoint(
+    target_metric: str = Query(default="PAYEMS_MOM"),
+    surprise_delta: Optional[float] = Query(default=None),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    return run_market_reaction_study(
+        db,
+        target_metric=target_metric,
+        surprise_scenario=surprise_delta,
+    )
+
+
+@app.get("/api/market-reaction/sync")
+@app.get("/market-reaction/sync")
+async def market_reaction_sync_endpoint(
+    token: Optional[str] = Query(default=None),
+) -> Any:
+    if not _can_force_refresh("market-reaction-sync", True, token):
+        return JSONResponse(
+            status_code=429,
+            content={"status": "rate_limited", "detail": "Sync harga pasar dibatasi cooldown 30 detik atau memerlukan REFRESH_TOKEN yang valid."},
+        )
+    db = get_historical_db()
+    api_key = os.getenv("FRED_API_KEY", "").strip()
+    start_2y = (datetime.now(timezone.utc) - timedelta(days=730)).strftime("%Y-%m-%d")
+    yahoo_res = await ingest_market_prices_yahoo(db, range_str="2y", interval="1d")
+    fred_res = await ingest_market_prices_fred(db, api_key, observation_start=start_2y)
+    return {
+        "status": "ok",
+        "yahoo": yahoo_res,
+        "fred": fred_res,
+    }
+
+
 @app.post("/api/index.py")
 @app.post("/api/index")
 @app.post("/api")
@@ -3094,6 +3141,7 @@ async def vercel_rewrite_dispatch(
     consensus: Optional[float] = Query(default=None),
     as_of_date: Optional[str] = Query(default=None),
     event_key: Optional[str] = Query(default=None),
+    surprise_delta: Optional[float] = Query(default=None),
 ) -> Any:
     if route == "health":
         return await health_check()
@@ -3140,6 +3188,10 @@ async def vercel_rewrite_dispatch(
         return await fomc_analysis_endpoint(as_of_date=as_of_date)
     if route == "fomc-gdp/gdp-nowcast":
         return await gdp_nowcast_endpoint(consensus=consensus, as_of_date=as_of_date, save=save)
+    if route == "market-reaction/study":
+        return await market_reaction_study_endpoint(target_metric=target_metric, surprise_delta=surprise_delta)
+    if route == "market-reaction/sync":
+        return await market_reaction_sync_endpoint(token=token)
     return await get_macro_data(response=response, refresh=refresh, token=token)
 
 

@@ -193,6 +193,9 @@
         <button id="nav-fomc-gdp-t4" onclick="switchMenuTab('fomc-gdp-t4')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-violet-500/60">
           🏛️ FOMC &amp; GDP <span class="ml-1 px-1.5 py-0.2 rounded bg-violet-500/20 text-violet-300 text-[10px]">T4</span>
         </button>
+        <button id="nav-market-reaction" onclick="switchMenuTab('market-reaction')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-amber-500/60">
+          ⚡ Market Reaction <span class="ml-1 px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px]">T5</span>
+        </button>
         <button id="nav-simulator" onclick="switchMenuTab('simulator')" class="menu-tab-btn px-3 py-1.5 rounded-lg font-semibold border transition-colors cursor-pointer bg-terminal-panel text-slate-300 border-terminal-border hover:border-slate-500">
           🎛️ Simulator
         </button>
@@ -1442,6 +1445,114 @@
       </section>
     </div> <!-- END #tab-fomc-gdp-t4 -->
 
+    <!-- ================================================================ -->
+    <!-- MENU TAB 12: STAGE 5 — MARKET REACTION EVENT STUDY & SENSITIVITY -->
+    <!-- ================================================================ -->
+    <div id="tab-market-reaction" class="tab-panel hidden space-y-5">
+      <section class="bg-terminal-surface border border-amber-500/40 rounded-xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-terminal-border">
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                TAHAP 5 • CROSS-ASSET MARKET REACTION EVENT STUDY
+              </span>
+              <span id="mrMetaBadge" class="text-[11px] font-mono text-slate-400">
+                DXY • XAUUSD (GC=F) • US02Y • US10Y • EURUSD • USDJPY
+              </span>
+            </div>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-100">
+              Event Study Reaksi Pasar Historis &amp; Sensitivitas Kejutan Data (Surprise Beta)
+            </h2>
+            <p id="mrBasisNote" class="text-xs text-slate-400 max-w-3xl">
+              Mengukur secara empiris reaksi DXY, Emas (GC=F), Treasury Yield (US02Y/US10Y), EURUSD, dan USDJPY pada hari rilis (T0) hingga T+1/T+3 saat data BEAT vs MISS.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs font-mono shrink-0">
+            <select id="mrMetricSelect" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
+              <option value="PAYEMS_MOM">NFP Headline (PAYEMS MoM)</option>
+              <option value="CPI_YOY">Headline CPI (YoY)</option>
+              <option value="CORE_CPI_YOY">Core CPI (YoY)</option>
+              <option value="PCE_YOY">Headline PCE (YoY)</option>
+              <option value="CORE_PCE_YOY">Core PCE (YoY)</option>
+              <option value="GDPC1_QOQ">US Real GDP (QoQ Ann.)</option>
+              <option value="DFF_RATE">FOMC Rate (EFFR)</option>
+            </select>
+            <input
+              id="mrSurpriseInput"
+              type="number"
+              step="any"
+              placeholder="Skenario Surprise (ops.)"
+              class="w-44 px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border placeholder:text-slate-500"
+            />
+            <button id="btnRunMarketStudy" onclick="runMarketReactionUI()" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold cursor-pointer">
+              Jalankan Event Study
+            </button>
+            <button id="btnSyncMarketPrices" onclick="syncMarketPricesUI()" class="px-3 py-1.5 rounded-lg bg-terminal-panel hover:bg-slate-800 text-amber-300 border border-amber-700/60 font-semibold cursor-pointer">
+              🔄 Sync Harga Pasar (2Y)
+            </button>
+          </div>
+        </div>
+
+        <div id="mrStatusBanner" class="hidden p-3.5 rounded-lg bg-amber-950/40 border border-amber-800/70 text-amber-200 text-xs font-mono"></div>
+
+        <!-- Scenario Projection Cards (shown when user provides a hypothetical surprise) -->
+        <div id="mrScenarioSection" class="hidden space-y-2">
+          <div id="mrScenarioTitle" class="text-xs font-mono font-bold text-amber-300 uppercase">Proyeksi Empiris Skenario Kejutan Data (T0 ± 1σ)</div>
+          <div id="mrScenarioCardsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs font-mono"></div>
+        </div>
+
+        <!-- Cross-Asset Reaction Matrix Table -->
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Instrumen (n)</th>
+                <th class="py-2.5 px-3 text-right">Avg BEAT (T0)</th>
+                <th class="py-2.5 px-3 text-right">Avg BEAT (T+1)</th>
+                <th class="py-2.5 px-3 text-right">Avg MISS (T0)</th>
+                <th class="py-2.5 px-3 text-right">Avg MISS (T+1)</th>
+                <th class="py-2.5 px-3 text-right">Hit Rate Arah</th>
+                <th class="py-2.5 px-3 text-right">T+1 Lanjut</th>
+                <th class="py-2.5 px-3 text-right">Beta (+1 SD)</th>
+                <th class="py-2.5 px-3 text-right">Korelasi r</th>
+              </tr>
+            </thead>
+            <tbody id="mrMatrixTableBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="9" class="py-8 text-center text-slate-400 font-mono">Klik <strong>Jalankan Event Study</strong> untuk memuat sensitivitas reaksi pasar historis.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p id="mrIntradayNote" class="text-[11px] font-mono text-slate-500"></p>
+      </section>
+
+      <!-- Event-by-Event Historical Reaction Log -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-4 sm:p-5 space-y-3">
+        <div>
+          <h3 class="text-sm sm:text-base font-bold text-slate-100">Log Reaksi Pasar Per Rilis Historis (15 Rilis Terbaru)</h3>
+          <p class="text-xs text-slate-400">Memperlihatkan pergerakan aktual hari rilis (T0 vs T-1) pada DXY, XAUUSD (GC=F), US02Y, dan US10Y untuk setiap rilis berita.</p>
+        </div>
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Tgl Rilis &amp; Periode</th>
+                <th class="py-2.5 px-3 text-right">Actual vs Bench</th>
+                <th class="py-2.5 px-3 text-center">Surprise</th>
+                <th class="py-2.5 px-3 text-right">DXY (T0)</th>
+                <th class="py-2.5 px-3 text-right">XAUUSD (T0)</th>
+                <th class="py-2.5 px-3 text-right">US02Y (T0)</th>
+                <th class="py-2.5 px-3 text-right">US10Y (T0)</th>
+                <th class="py-2.5 px-3 text-right">EURUSD (T0)</th>
+              </tr>
+            </thead>
+            <tbody id="mrRecentEventsBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="8" class="py-6 text-center text-slate-400 font-mono">Jalankan Event Study untuk memuat log reaksi per rilis.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div> <!-- END #tab-market-reaction -->
+
     <footer class="pt-2 pb-6 text-center text-[11px] font-mono text-slate-500">
       MacroPulse v4.1 &bull; Python FastAPI Async Serverless &bull; Data: FRED (20 Seri Inti + 3 Lab High-Impact), FairEconomy &amp; Yahoo Finance Live (Gold Futures GC=F) &bull; Referensi analisis makroekonomi, bukan nasihat keuangan.
     </footer>
@@ -2471,6 +2582,7 @@
         loadPredictionArchiveUI();
       }
       if (tabKey === 'fomc-gdp-t4' && !t4Loaded) loadStage4FomcGdpUI();
+      if (tabKey === 'market-reaction' && !mrTabLoaded) runMarketReactionUI();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
@@ -3690,6 +3802,176 @@
             <td class="py-2.5 px-3 font-mono text-[11px] text-slate-400">${escapeHtml(indList)}</td>
             <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums ${cls}">${val >= 0 ? '+' : ''}${val.toFixed(3)} pts</td>
             <td class="py-2.5 px-3 font-mono text-xs ${cls}">${val > 0 ? 'Mendorong Ekspansi' : (val < 0 ? 'Menahan Pertumbuhan' : 'Netral')}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // STAGE 5: MARKET REACTION EVENT STUDY & SURPRISE SENSITIVITY
+    // =========================================================================
+    let mrTabLoaded = false;
+
+    async function runMarketReactionUI() {
+      mrTabLoaded = true;
+      const metric = document.getElementById('mrMetricSelect').value;
+      const surpRaw = (document.getElementById('mrSurpriseInput').value || '').trim();
+      const btn = document.getElementById('btnRunMarketStudy');
+      const banner = document.getElementById('mrStatusBanner');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menghitung...';
+      banner.classList.add('hidden');
+
+      let url = `/api/market-reaction/study?target_metric=${encodeURIComponent(metric)}`;
+      if (surpRaw !== '' && !Number.isNaN(Number(surpRaw))) {
+        url += `&surprise_delta=${encodeURIComponent(Number(surpRaw))}`;
+      }
+
+      try {
+        const resp = await fetch(url);
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `Market Study HTTP ${resp.status}`);
+        renderMarketReactionStudy(data);
+      } catch (err) {
+        banner.textContent = `Gagal menjalankan Event Study: ${err.message}`;
+        banner.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    async function syncMarketPricesUI() {
+      const btn = document.getElementById('btnSyncMarketPrices');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menyinkronkan...';
+      try {
+        const resp = await fetch('/api/market-reaction/sync');
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `Sync HTTP ${resp.status}`);
+        const yBars = (data.yahoo && data.yahoo.ingested_bars) || 0;
+        const fBars = (data.fred && data.fred.ingested_bars) || 0;
+        showToast(`Sync harga pasar selesai! Yahoo: ${yBars} bar, FRED Yields: ${fBars} bar.`);
+        await runMarketReactionUI();
+      } catch (err) {
+        showToast(`Sync harga pasar gagal: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+
+    function renderMarketReactionStudy(data) {
+      const banner = document.getElementById('mrStatusBanner');
+      const matrixBody = document.getElementById('mrMatrixTableBody');
+      const recentBody = document.getElementById('mrRecentEventsBody');
+      const scenSec = document.getElementById('mrScenarioSection');
+      const scenGrid = document.getElementById('mrScenarioCardsGrid');
+
+      if (data.status !== 'ok') {
+        banner.textContent = data.detail || 'Insufficient Historical Data untuk Event Study.';
+        banner.classList.remove('hidden');
+        scenSec.classList.add('hidden');
+        matrixBody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-amber-300 font-mono">${escapeHtml(data.detail || 'Insufficient Historical Data')}</td></tr>`;
+        recentBody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-500 font-mono">Belum ada event terpasang dengan harga pasar.</td></tr>';
+        return;
+      }
+
+      document.getElementById('mrMetaBadge').textContent =
+        `${data.event_name} • ${data.total_events_analyzed} Event • Surprise SD: ${data.surprise_std_dev} ${data.unit}`;
+      if (data.surprise_basis_note) document.getElementById('mrBasisNote').textContent = data.surprise_basis_note;
+      if (data.intraday_limitation_note) document.getElementById('mrIntradayNote').textContent = data.intraday_limitation_note;
+
+      const fMv = (v, unit) => {
+        if (v === null || v === undefined) return '<span class="text-slate-500">—</span>';
+        const n = Number(v);
+        const cls = n > 0 ? 'text-emerald-400' : (n < 0 ? 'text-rose-400' : 'text-slate-300');
+        return `<span class="${cls}">${n >= 0 ? '+' : ''}${n.toFixed(unit === 'bps' ? 1 : 2)}${unit}</span>`;
+      };
+
+      // Scenario projection cards
+      const validScens = (data.instruments || []).filter(i => i.status === 'ok' && i.scenario_projection);
+      if (validScens.length && data.surprise_scenario_input !== null && data.surprise_scenario_input !== undefined) {
+        document.getElementById('mrScenarioTitle').textContent =
+          `Proyeksi Empiris T0 (±1σ) Jika Surprise ${data.event_name} = ${data.surprise_scenario_input >= 0 ? '+' : ''}${data.surprise_scenario_input} ${data.unit}`;
+        scenGrid.innerHTML = validScens.map(i => {
+          const sp = i.scenario_projection;
+          const u = sp.unit;
+          const mv = Number(sp.expected_move_t0);
+          const cls = mv > 0 ? 'text-emerald-300' : (mv < 0 ? 'text-rose-300' : 'text-slate-200');
+          return `
+            <div class="p-3 rounded-lg bg-terminal-bg border border-amber-700/50 space-y-0.5">
+              <div class="text-[10px] text-slate-400">${escapeHtml(i.instrument)}</div>
+              <div class="text-sm font-bold tabular-nums ${cls}">${mv >= 0 ? '+' : ''}${mv.toFixed(u === 'bps' ? 1 : 2)}${u}</div>
+              <div class="text-[10px] text-slate-500 tabular-nums">[${Number(sp.range_low_1sd).toFixed(u === 'bps' ? 1 : 2)}, ${Number(sp.range_high_1sd).toFixed(u === 'bps' ? 1 : 2)}]</div>
+            </div>
+          `;
+        }).join('');
+        scenSec.classList.remove('hidden');
+      } else {
+        scenSec.classList.add('hidden');
+      }
+
+      // Cross-asset matrix
+      matrixBody.innerHTML = (data.instruments || []).map(i => {
+        if (i.status !== 'ok') {
+          return `
+            <tr class="opacity-70">
+              <td class="py-2.5 px-3 font-semibold text-slate-200">${escapeHtml(i.label)} <span class="font-mono text-[10px] text-amber-400">(${escapeHtml(i.instrument)})</span></td>
+              <td colspan="8" class="py-2.5 px-3 font-mono text-amber-300 text-xs">${escapeHtml(i.status)}</td>
+            </tr>
+          `;
+        }
+        const br = i.beat_reaction || {};
+        const mr = i.miss_reaction || {};
+        const ss = i.surprise_sensitivity || {};
+        const u = i.move_unit;
+        return `
+          <tr class="hover:bg-terminal-panel/70">
+            <td class="py-2.5 px-3">
+              <div class="font-semibold text-slate-100">${escapeHtml(i.label)}</div>
+              <div class="font-mono text-[10px] text-slate-400">${escapeHtml(i.instrument)} • n=${i.sample_size} • Beat &rarr; ${escapeHtml(i.expected_beat_direction)}</div>
+            </td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums">${fMv(br.avg_t0, u)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fMv(br.avg_t1, u)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums">${fMv(mr.avg_t0, u)}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fMv(mr.avg_t1, u)}</td>
+            <td class="py-2.5 px-3 text-right font-mono font-bold text-sky-300 tabular-nums">${i.directional_hit_rate_pct !== null ? `${i.directional_hit_rate_pct}%` : '—'}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-300 tabular-nums">${i.t1_continuation_rate_pct !== null ? `${i.t1_continuation_rate_pct}%` : '—'}</td>
+            <td class="py-2.5 px-3 text-right font-mono tabular-nums">${fMv(ss.beta_per_1sd_surprise, u)}</td>
+            <td class="py-2.5 px-3 text-right font-mono text-slate-200 tabular-nums">${ss.pearson_r !== null && ss.pearson_r !== undefined ? `${ss.pearson_r >= 0 ? '+' : ''}${Number(ss.pearson_r).toFixed(3)}` : '—'}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Recent event-by-event reaction log
+      const recent = data.recent_events || [];
+      if (!recent.length) {
+        recentBody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-500 font-mono">Belum ada log rilis historis.</td></tr>';
+        return;
+      }
+      recentBody.innerHTML = recent.map(ev => {
+        const mv = ev.moves || {};
+        const clsBadge = ev.surprise_class === 'BEAT'
+          ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">BEAT</span>'
+          : (ev.surprise_class === 'MISS'
+              ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-950/70 text-rose-300 border border-rose-700/60">MISS</span>'
+              : '<span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">IN-LINE</span>');
+        return `
+          <tr class="hover:bg-terminal-panel/70">
+            <td class="py-2 px-3 font-mono">
+              <div class="text-slate-200 font-semibold">${escapeHtml(ev.release_date)}</div>
+              <div class="text-[10px] text-slate-500">${escapeHtml(ev.reference_period)}</div>
+            </td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums text-slate-200">${ev.actual} <span class="text-slate-500">vs ${ev.benchmark}</span></td>
+            <td class="py-2 px-3 text-center font-mono whitespace-nowrap">${clsBadge} <span class="text-[10px] text-slate-400 ml-1">${ev.surprise >= 0 ? '+' : ''}${ev.surprise}</span></td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${fMv(mv.DXY, '%')}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${fMv(mv.XAUUSD, '%')}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${fMv(mv.US02Y, 'bps')}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${fMv(mv.US10Y, 'bps')}</td>
+            <td class="py-2 px-3 text-right font-mono tabular-nums">${fMv(mv.EURUSD, '%')}</td>
           </tr>
         `;
       }).join('');
