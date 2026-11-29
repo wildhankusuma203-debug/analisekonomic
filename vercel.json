@@ -3,6 +3,7 @@
   "rewrites": [
     { "source": "/api/health", "destination": "/api/index.py?route=health" },
     { "source": "/api/macro-data", "destination": "/api/index.py?route=macro-data" },
+    { "source": "/api/nfp-predictor", "destination": "/api/index.py?route=nfp-predictor" },
     { "source": "/api/(.*)", "destination": "/api/index.py?route=$1" }
   ]
 }
