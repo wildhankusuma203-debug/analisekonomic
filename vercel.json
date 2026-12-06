@@ -21,6 +21,8 @@
     { "source": "/api/fomc-gdp/gdp-nowcast", "destination": "/api/index.py?route=fomc-gdp/gdp-nowcast" },
     { "source": "/api/market-reaction/study", "destination": "/api/index.py?route=market-reaction/study" },
     { "source": "/api/market-reaction/sync", "destination": "/api/index.py?route=market-reaction/sync" },
+    { "source": "/api/reference-period/rules", "destination": "/api/index.py?route=reference-period/rules" },
+    { "source": "/api/reference-period/compare", "destination": "/api/index.py?route=reference-period/compare" },
     { "source": "/api/(.*)", "destination": "/api/index.py?route=$1" }
   ]
 }

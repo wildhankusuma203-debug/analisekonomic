@@ -462,7 +462,7 @@
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                NFP INTELLIGENCE LAB • 16 INDIKATOR
+                NFP INTELLIGENCE LAB • REFERENCE PERIOD ENGINE
               </span>
               <span id="nfpMetaBadge" class="text-[11px] font-mono text-slate-400">
                 Memuat model estimasi NFP...
@@ -472,7 +472,7 @@
               Estimasi Rentang Angka NFP &amp; Probabilitas 4 Zona
             </h2>
             <p id="nfpEstimateSummary" class="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-3xl">
-              Menghitung proyeksi rentang angka Non-Farm Payrolls (&lt;50K, 50–100K, 100–150K, &gt;150K) dari 16 indikator Utama, Konfirmasi, dan Tambahan...
+              Menghitung proyeksi rentang angka Non-Farm Payrolls (&lt;50K, 50–100K, 100–150K, &gt;150K) dengan penyelarasan periode referensi &amp; minggu survei BLS (tgl 12)...
             </p>
           </div>
 
@@ -483,11 +483,15 @@
               <div id="nfpConfidenceBand" class="text-[10px] font-mono text-slate-400 mt-0.5">Rentang: --</div>
             </div>
             <div class="p-3.5 rounded-xl bg-terminal-panel border border-terminal-border text-center min-w-[135px]">
-              <div class="text-[10px] font-mono uppercase text-slate-500">Skor 16 Indikator</div>
+              <div class="text-[10px] font-mono uppercase text-slate-500">Skor Indikator</div>
               <div id="nfpCompositeScoreVal" class="text-2xl sm:text-3xl font-mono font-bold text-sky-300 tabular-nums mt-0.5">--</div>
               <div id="nfpCountsLabel" class="text-[10px] font-mono text-slate-400 mt-0.5">--</div>
             </div>
           </div>
+        </div>
+
+        <div id="nfpRefPeriodBanner" class="p-3 rounded-lg bg-terminal-panel/80 border border-terminal-border text-[11px] font-mono text-slate-300">
+          Menyelaraskan periode referensi NFP &amp; minggu survei BLS...
         </div>
 
         <!-- 4-Bucket Range Probability Cards (<50K, 50-100K, 100-150K, >150K) -->
@@ -499,14 +503,14 @@
         </div>
       </section>
 
-      <!-- 3 Tier Tables: A. Utama (6), B. Konfirmasi (6), C. Tambahan (4) -->
+      <!-- 3 Tier Tables: A. Utama, B. Konfirmasi, C. Tambahan -->
       <div id="nfpTiersContainer" class="space-y-4">
         <div class="h-56 rounded-xl bg-terminal-surface border border-terminal-border loading-pulse"></div>
       </div>
     </div> <!-- END #tab-nfp -->
 
     <!-- ================================================================ -->
-    <!-- MENU TAB 3: PREDIKTOR CPI (14 INDIKATOR + RENTANG YoY)           -->
+    <!-- MENU TAB 3: PREDIKTOR CPI (4 MODEL CPI + BASE EFFECT + ENGINE)   -->
     <!-- ================================================================ -->
     <div id="tab-cpi" class="tab-panel hidden space-y-5">
       <section class="bg-terminal-surface border border-rose-500/40 rounded-xl p-5 space-y-4">
@@ -514,17 +518,17 @@
           <div class="space-y-1">
             <div class="flex flex-wrap items-center gap-2">
               <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                CPI INFLATION LAB • 14 INDIKATOR VALID
+                CPI INFLATION LAB • 4 MODEL CPI &amp; BASE EFFECT
               </span>
               <span id="cpiMetaBadge" class="text-[11px] font-mono text-slate-400">
                 Memuat model estimasi CPI...
               </span>
             </div>
             <h2 class="text-lg sm:text-xl font-bold text-slate-100">
-              Estimasi Rentang Angka CPI (YoY) &amp; Probabilitas 4 Zona
+              Estimasi Rentang Angka CPI (YoY) &amp; Pemisahan 4 Model CPI
             </h2>
             <p id="cpiEstimateSummary" class="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-3xl">
-              Menghitung proyeksi CPI YoY (&lt;2.3%, 2.3–2.7%, 2.7–3.1%, &gt;3.1%) hanya dari data resmi yang sudah rilis valid...
+              Memisahkan analisis Headline CPI MoM, Headline CPI YoY, Core CPI MoM, dan Core CPI YoY beserta Base Effect (t-12) dan penyelarasan periode referensi...
             </p>
           </div>
 
@@ -535,11 +539,15 @@
               <div id="cpiConfidenceBand" class="text-[10px] font-mono text-slate-400 mt-0.5">Rentang: --</div>
             </div>
             <div class="p-3.5 rounded-xl bg-terminal-panel border border-terminal-border text-center min-w-[135px]">
-              <div class="text-[10px] font-mono uppercase text-slate-500">Skor 14 Indikator</div>
+              <div class="text-[10px] font-mono uppercase text-slate-500">Skor Indikator</div>
               <div id="cpiCompositeScoreVal" class="text-2xl sm:text-3xl font-mono font-bold text-sky-300 tabular-nums mt-0.5">--</div>
               <div id="cpiCountsLabel" class="text-[10px] font-mono text-slate-400 mt-0.5">--</div>
             </div>
           </div>
+        </div>
+
+        <div id="cpiRefPeriodBanner" class="p-3 rounded-lg bg-terminal-panel/80 border border-terminal-border text-[11px] font-mono text-slate-300">
+          Menyelaraskan periode referensi CPI &amp; menghitung Base Effect (t-12)...
         </div>
 
         <div id="cpiBucketsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -547,6 +555,20 @@
           <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
           <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
           <div class="h-32 rounded-xl bg-terminal-panel border border-terminal-border loading-pulse"></div>
+        </div>
+      </section>
+
+      <!-- 4 Separate CPI Models + Base Effect Panel -->
+      <section class="bg-terminal-surface border border-terminal-border rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-100">Pemisahan 4 Model CPI &amp; Analisis Base Effect (t-12)</h3>
+          <span class="text-[10px] font-mono text-slate-400">Lookback 1 / 3 / 6 / 12 / 24 / 36 / 60 bln diuji di Tab Backtesting T2</span>
+        </div>
+        <div id="cpiFourModelsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="h-28 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
+          <div class="h-28 rounded-lg bg-terminal-panel border border-terminal-border loading-pulse"></div>
         </div>
       </section>
 
@@ -1025,11 +1047,14 @@
           <div class="flex flex-wrap items-center gap-2 text-xs font-mono shrink-0">
             <select id="btMetricSelect" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
               <option value="PAYEMS_MOM">NFP Headline (PAYEMS MoM)</option>
+              <option value="CPI_MOM">Headline CPI (MoM SA)</option>
               <option value="CPI_YOY">Headline CPI (YoY)</option>
+              <option value="CORE_CPI_MOM">Core CPI (MoM SA)</option>
               <option value="CORE_CPI_YOY">Core CPI (YoY)</option>
               <option value="PCE_YOY">Headline PCE (YoY)</option>
               <option value="CORE_PCE_YOY">Core PCE (YoY)</option>
               <option value="GDPC1_QOQ">US Real GDP (QoQ Ann.)</option>
+              <option value="DFF_RATE">FOMC Policy Rate (DFF)</option>
             </select>
             <select id="btWindowSelect" class="px-2.5 py-1.5 rounded-lg bg-terminal-panel text-slate-200 border border-terminal-border">
               <option value="expanding">Expanding Window</option>
@@ -1115,6 +1140,100 @@
             </tbody>
           </table>
         </div>
+      </section>
+
+      <!-- Reference Period Optimization: Approaches A vs B vs C vs D + Lookback Optimization -->
+      <section class="bg-terminal-surface border border-emerald-500/40 rounded-xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pb-3 border-b border-terminal-border">
+          <div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+              ECONOMIC REFERENCE PERIOD OPTIMIZATION • PENDEKATAN A / B / C / D
+            </span>
+            <h3 class="text-sm sm:text-base font-bold text-slate-100 mt-1">
+              Perbandingan Strategi Penyelarasan Periode Referensi &amp; Optimasi Lookback (1–60 Bln)
+            </h3>
+            <p id="rpVerdictBanner" class="text-xs text-slate-300 mt-0.5">
+              Klik <strong>Jalankan Backtest</strong> untuk membandingkan Pendekatan A (terbaru tanpa penyelarasan), B (periode sama), C (+ tren historis &amp; base effect), dan D (optimasi lookback &amp; lag walk-forward).
+            </p>
+          </div>
+          <div id="rpAuditBadge" class="text-[11px] font-mono text-slate-400 shrink-0">Anti-Leakage Audit: --</div>
+        </div>
+
+        <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2.5 px-3">Pendekatan / Baseline</th>
+                <th class="py-2.5 px-3 text-right">OOS n</th>
+                <th class="py-2.5 px-3 text-right">MAE</th>
+                <th class="py-2.5 px-3 text-right">RMSE</th>
+                <th class="py-2.5 px-3 text-right">Mean Error</th>
+                <th class="py-2.5 px-3 text-right">R&sup2;</th>
+                <th class="py-2.5 px-3 text-right">Dir. Acc</th>
+                <th class="py-2.5 px-3 text-right">80% Cov.</th>
+                <th class="py-2.5 px-3 text-right">&Delta;MAE vs A</th>
+                <th class="py-2.5 px-3 text-right">&Delta;MAE vs Prev</th>
+              </tr>
+            </thead>
+            <tbody id="rpCompareTableBody" class="divide-y divide-terminal-border/60">
+              <tr><td colspan="10" class="py-6 text-center text-slate-400 font-mono">Menunggu hasil perbandingan Pendekatan A / B / C / D...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Lookback Optimization Matrix (1, 3, 6, 12, 24, 36, 60 months) -->
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold text-slate-200 uppercase font-mono">Optimasi Rentang Historis per Indikator (OOS MAE: 1, 3, 6, 12, 24, 36, 60 Bulan)</h4>
+          <div class="overflow-x-auto custom-scroll rounded-lg border border-terminal-border">
+            <table class="w-full text-left border-collapse text-[11px]">
+              <thead>
+                <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                  <th class="py-2 px-3">Indikator</th>
+                  <th class="py-2 px-2 text-right">1B</th>
+                  <th class="py-2 px-2 text-right">3B</th>
+                  <th class="py-2 px-2 text-right">6B</th>
+                  <th class="py-2 px-2 text-right">12B</th>
+                  <th class="py-2 px-2 text-right">24B</th>
+                  <th class="py-2 px-2 text-right">36B</th>
+                  <th class="py-2 px-2 text-right">60B</th>
+                  <th class="py-2 px-3 text-center">Terbaik (OOS)</th>
+                </tr>
+              </thead>
+              <tbody id="rpLookbackTableBody" class="divide-y divide-terminal-border/60 font-mono">
+                <tr><td colspan="9" class="py-5 text-center text-slate-500">Jalankan Backtest untuk melihat hasil uji lookback 1–60 bulan.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- NFP Weekly Survey Week Relevance (visible when PAYEMS_MOM selected) -->
+        <div id="rpWeeklySurveyBox" class="hidden space-y-2">
+          <h4 class="text-xs font-bold text-amber-300 uppercase font-mono">Uji Relevansi Minggu Survei BLS (Tgl 12) vs Pekan Lainnya (ICSA &amp; CCSA)</h4>
+          <div id="rpWeeklySurveyBody" class="grid grid-cols-1 lg:grid-cols-2 gap-3"></div>
+        </div>
+
+        <!-- Collapsible Modular Reference Period Rules Catalog (21 High-Impact News) -->
+        <details class="rounded-lg border border-terminal-border bg-terminal-panel/40 p-3">
+          <summary class="cursor-pointer text-xs font-mono font-semibold text-sky-300 select-none">
+            Lihat Katalog Aturan Periode Referensi Seluruh High-Impact News (21 Event Modular)
+          </summary>
+          <div class="overflow-x-auto custom-scroll mt-3 rounded border border-terminal-border">
+            <table class="w-full text-left border-collapse text-[11px]">
+              <thead>
+                <tr class="bg-terminal-panel border-b border-terminal-border text-slate-400 font-mono uppercase text-[10px]">
+                  <th class="py-2 px-3">Event</th>
+                  <th class="py-2 px-2">Frekuensi</th>
+                  <th class="py-2 px-2">Aturan Periode</th>
+                  <th class="py-2 px-3">Pendekatan &amp; Basis Perbandingan</th>
+                  <th class="py-2 px-3">Catatan Publikasi</th>
+                </tr>
+              </thead>
+              <tbody id="rpRulesCatalogBody" class="divide-y divide-terminal-border/60">
+                <tr><td colspan="5" class="py-4 text-center text-slate-500 font-mono">Memuat katalog aturan periode...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
     </div> <!-- END #tab-backtesting -->
 
@@ -2676,6 +2795,46 @@
       }).join('');
     }
 
+    function getRelevanceBadgeHtml(status) {
+      const s = String(status || 'UNAVAILABLE').toUpperCase();
+      const map = {
+        'MATCHED PERIOD': 'bg-emerald-950/80 text-emerald-300 border-emerald-700/80',
+        'LAGGED DATA': 'bg-amber-950/80 text-amber-300 border-amber-700/80',
+        'HISTORICAL CONTEXT': 'bg-sky-950/80 text-sky-300 border-sky-700/80',
+        'AWAITING RELEASE': 'bg-indigo-950/80 text-indigo-300 border-indigo-700/80',
+        'UNAVAILABLE': 'bg-slate-800/80 text-slate-400 border-slate-700',
+        'STALE DATA': 'bg-rose-950/80 text-rose-300 border-rose-700/80',
+      };
+      const cls = map[s] || map['UNAVAILABLE'];
+      return `<span class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold border ${cls} whitespace-nowrap">${escapeHtml(s)}</span>`;
+    }
+
+    function renderRefPeriodBannerHtml(rpe) {
+      if (!rpe) return '';
+      const sc = rpe.status_counts || {};
+      const sw = rpe.bls_survey_week
+        ? `<span class="px-2 py-0.5 rounded bg-amber-950/60 border border-amber-800/70 text-amber-200">Minggu Survei BLS (tgl 12): ${escapeHtml(rpe.bls_survey_week.week_start)} s/d ${escapeHtml(rpe.bls_survey_week.week_ending_saturday)}</span>`
+        : '';
+      return `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-sky-300 font-bold">Target: ${escapeHtml(rpe.event_name || rpe.target_event)}</span>
+            <span class="px-2 py-0.5 rounded bg-terminal-bg border border-terminal-border text-emerald-300">Ref. Period: <strong>${escapeHtml(rpe.reference_period)}</strong></span>
+            <span class="px-2 py-0.5 rounded bg-terminal-bg border border-terminal-border text-slate-300">Cutoff Rilis: <strong>${escapeHtml(rpe.release_date)}</strong> (${escapeHtml(rpe.schedule_basis || 'est.')})</span>
+            ${sw}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span class="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-800/60">MATCHED: ${sc['MATCHED PERIOD'] || 0}</span>
+            <span class="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-800/60">LAGGED: ${sc['LAGGED DATA'] || 0}</span>
+            <span class="px-1.5 py-0.5 rounded bg-sky-950/70 text-sky-300 border border-sky-800/60">CONTEXT: ${sc['HISTORICAL CONTEXT'] || 0}</span>
+            <span class="px-1.5 py-0.5 rounded bg-indigo-950/70 text-indigo-300 border border-indigo-800/60">AWAITING: ${sc['AWAITING RELEASE'] || 0}</span>
+            <span class="px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-800/60">STALE: ${sc['STALE DATA'] || 0}</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Kelengkapan: ${rpe.data_completeness_pct ?? 0}%</span>
+          </div>
+        </div>
+      `;
+    }
+
     function renderStrictTierTableHtml(tierObj, keyPrefix, signalColTitle = 'Sinyal') {
       const tst = getToneStyle(tierObj.score >= 12 ? 'hawkish' : tierObj.score <= -12 ? 'dovish' : 'neutral');
       const rows = (tierObj.items || []).map(it => {
@@ -2684,7 +2843,7 @@
           series_id: it.series_id,
           name: `${it.no}. ${it.name}`,
           short_name: it.name,
-          frequency: it.source,
+          frequency: `${it.data_source || it.source} • Ref: ${it.indicator_reference_period || it.date}`,
           is_inverse: it.is_inverse,
           actual_fmt: it.actual_fmt,
           previous_fmt: it.previous_fmt,
@@ -2694,48 +2853,60 @@
           target_line: it.target_line,
           contribution_pts: (it.included_in_score && it.score !== null) ? it.score * ((tierObj.weight_pct || 50) / 100) / Math.max(1, tierObj.valid_count || 1) : 0,
           tone: it.tone,
-          education: `${it.function}. ${it.education}`,
+          education: `${it.relevance_reason || it.function}. ${it.period_selection_detail || ''} ${it.education || ''}`,
           description: it.function,
           history: it.history || [],
         };
 
         const ist = getToneStyle(it.tone);
         const isWaiting = !it.included_in_score;
-        const rowCls = isWaiting ? 'opacity-75 bg-terminal-bg/30 hover:bg-terminal-panel/50' : 'hover:bg-terminal-panel/80';
+        const rowCls = isWaiting ? 'opacity-80 bg-terminal-bg/30 hover:bg-terminal-panel/50' : 'hover:bg-terminal-panel/80';
         const invBadge = it.is_inverse
           ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-amber-950/70 text-amber-300 border border-amber-800/60">INVERSI</span>'
           : '';
         const calNoteHtml = it.calendar_note
           ? `<div class="text-[10px] font-mono ${isWaiting ? 'text-amber-300/90' : 'text-sky-300'} mt-0.5">${escapeHtml(it.calendar_note)}</div>`
           : '';
-        const spark = isWaiting
-          ? '<span class="text-[10px] font-mono text-slate-500">Menunggu</span>'
-          : buildSparklineSvg(it.history, ist.barColor);
-        const scoreCell = (it.included_in_score && it.score !== null)
-          ? `<span class="${ist.scoreText}">${it.score > 0 ? '+' : ''}${it.score.toFixed(0)}</span>`
-          : '<span class="text-slate-500">—</span>';
+        const reasonHtml = it.relevance_reason
+          ? `<div class="text-[10px] text-slate-400 mt-0.5"><span class="text-slate-500">Alasan:</span> ${escapeHtml(it.relevance_reason)}</div>`
+          : '';
+        const detailHtml = it.period_selection_detail
+          ? `<div class="text-[10px] font-mono text-emerald-300/80 mt-0.5">${escapeHtml(it.period_selection_detail)}</div>`
+          : '';
         const sigBadgeCls = isWaiting
           ? 'bg-slate-800/80 text-slate-400 border-slate-700'
           : ist.usdBadge;
 
         return `
-          <tr onclick="openIndicatorModal('${modalKey}')" class="${rowCls} transition-colors cursor-pointer group">
-            <td class="py-2.5 px-3 font-mono text-slate-500 text-center">${it.no}</td>
-            <td class="py-2.5 px-3">
+          <tr onclick="openIndicatorModal('${modalKey}')" class="${rowCls} transition-colors cursor-pointer group align-top">
+            <td class="py-2.5 px-2.5 font-mono text-slate-500 text-center">${it.no}</td>
+            <td class="py-2.5 px-2.5">
               <div class="flex flex-wrap items-center gap-1.5">
                 <span class="font-semibold text-slate-100 group-hover:text-sky-200">${escapeHtml(it.name)}</span>
-                ${getReleaseBadgeHtml(it)}
+                ${getRelevanceBadgeHtml(it.relevance_status)}
                 ${invBadge}
               </div>
-              <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(it.function)} <span class="text-slate-500 font-mono text-[10px]">• ${escapeHtml(it.date)}</span></div>
+              ${reasonHtml}
+              ${detailHtml}
               ${calNoteHtml}
             </td>
-            <td class="py-2.5 px-3 text-center whitespace-nowrap">${spark}</td>
-            <td class="py-2.5 px-3 text-right font-mono font-bold ${isWaiting ? 'text-amber-300/80' : 'text-slate-100'} tabular-nums whitespace-nowrap">${escapeHtml(it.actual_fmt)}</td>
-            <td class="py-2.5 px-3 text-right font-mono text-slate-400 tabular-nums whitespace-nowrap">${escapeHtml(it.previous_fmt)}</td>
-            <td class="py-2.5 px-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${isWaiting ? 'text-slate-400' : ist.scoreText}">${escapeHtml(it.delta_fmt)}</td>
-            <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap">${scoreCell}</td>
-            <td class="py-2.5 px-3 whitespace-nowrap">
+            <td class="py-2.5 px-2.5 font-mono text-[11px] whitespace-nowrap">
+              <div class="text-slate-200 font-semibold">${escapeHtml(it.indicator_reference_period || it.date || '-')}</div>
+              <div class="text-[10px] text-slate-500">${escapeHtml(it.alignment_rule || '-')}</div>
+            </td>
+            <td class="py-2.5 px-2.5 font-mono text-[11px] whitespace-nowrap">
+              <div class="text-slate-300">${escapeHtml(it.publication_date || '-')}</div>
+              <div class="text-[10px] text-slate-500">Lag: ${escapeHtml(it.publication_lag_label || '-')}</div>
+            </td>
+            <td class="py-2.5 px-2.5 text-[11px] whitespace-nowrap">
+              <div class="text-slate-300">${escapeHtml(it.data_source || it.source || '-')}</div>
+              <div class="text-[10px] font-mono text-sky-300/80">${escapeHtml(it.data_freshness || '-')}</div>
+            </td>
+            <td class="py-2.5 px-2.5 text-right font-mono font-bold ${isWaiting ? 'text-amber-300/80' : 'text-slate-100'} tabular-nums whitespace-nowrap">${escapeHtml(it.actual_fmt)}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-sky-300 tabular-nums whitespace-nowrap">${escapeHtml(it.forecast_fmt || '-')}</td>
+            <td class="py-2.5 px-2.5 text-right font-mono text-slate-400 tabular-nums whitespace-nowrap">${escapeHtml(it.previous_fmt)}</td>
+            <td class="py-2.5 px-2.5 font-mono text-[10px] text-slate-300 whitespace-nowrap">${escapeHtml(it.historical_contribution || 'Belum diuji')}</td>
+            <td class="py-2.5 px-2.5 whitespace-nowrap">
               <span class="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${sigBadgeCls}">
                 ${escapeHtml(it.direction_signal || it.nfp_signal || 'Netral')}
               </span>
@@ -2754,7 +2925,6 @@
           <div class="px-4 py-3 bg-terminal-panel border-b border-terminal-border flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
               <h3 class="text-sm font-bold text-slate-100">${escapeHtml(tierObj.title)}</h3>
-              ${tierObj.weight_pct ? `<span class="px-2 py-0.5 rounded text-[10px] font-mono bg-terminal-bg text-amber-300 border border-terminal-border">Bobot ${tierObj.weight_pct}%</span>` : ''}
               ${validInfo}
             </div>
             <div class="text-xs font-mono">
@@ -2765,15 +2935,17 @@
           <div class="overflow-x-auto custom-scroll">
             <table class="w-full text-left border-collapse text-xs">
               <thead>
-                <tr class="border-b border-terminal-border text-slate-400 font-mono text-[11px] uppercase bg-terminal-bg/40">
-                  <th class="py-2.5 px-3 text-center w-10">No</th>
-                  <th class="py-2.5 px-3 min-w-[270px]">Nama Data, Status Rilis &amp; Kegunaan</th>
-                  <th class="py-2.5 px-3 text-center whitespace-nowrap">Tren</th>
-                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Actual</th>
-                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Previous</th>
-                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Delta / Fc</th>
-                  <th class="py-2.5 px-3 text-right whitespace-nowrap">Skor</th>
-                  <th class="py-2.5 px-3 whitespace-nowrap">${escapeHtml(signalColTitle)}</th>
+                <tr class="border-b border-terminal-border text-slate-400 font-mono text-[10px] uppercase bg-terminal-bg/40">
+                  <th class="py-2.5 px-2.5 text-center w-8">No</th>
+                  <th class="py-2.5 px-2.5 min-w-[260px]">Indikator, Relevance Status &amp; Alasan</th>
+                  <th class="py-2.5 px-2.5 whitespace-nowrap">Ref. Period</th>
+                  <th class="py-2.5 px-2.5 whitespace-nowrap">Pub. Date / Lag</th>
+                  <th class="py-2.5 px-2.5 whitespace-nowrap">Source &amp; Freshness</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">Actual</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">Forecast</th>
+                  <th class="py-2.5 px-2.5 text-right whitespace-nowrap">Previous</th>
+                  <th class="py-2.5 px-2.5 whitespace-nowrap">Hist. Contribution</th>
+                  <th class="py-2.5 px-2.5 whitespace-nowrap">${escapeHtml(signalColTitle)}</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-terminal-border/60">${rows}</tbody>
@@ -2799,7 +2971,7 @@
     }
 
     function renderNfpPredictor(data) {
-      const { meta, estimate, tiers } = data;
+      const { meta, estimate, tiers, reference_period_engine } = data;
       const baseLbl = meta.baseline_3m_avg_k !== null && meta.baseline_3m_avg_k !== undefined ? `${meta.baseline_3m_avg_k}K` : 'N/A';
       document.getElementById('nfpMetaBadge').textContent =
         `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • Baseline 3M: ${baseLbl}`;
@@ -2812,6 +2984,9 @@
       scEl.textContent = `${sc > 0 ? '+' : ''}${sc.toFixed(1)}`;
       scEl.className = `text-2xl sm:text-3xl font-mono font-bold tabular-nums mt-0.5 ${sc >= 12 ? 'text-emerald-400' : sc <= -12 ? 'text-rose-400' : 'text-amber-300'}`;
       document.getElementById('nfpCountsLabel').textContent = `${estimate.counts.strong} Kuat / ${estimate.counts.weak} Lemah / ${estimate.counts.waiting} Tunggu`;
+
+      const nfpBanner = document.getElementById('nfpRefPeriodBanner');
+      if (nfpBanner && reference_period_engine) nfpBanner.innerHTML = renderRefPeriodBannerHtml(reference_period_engine);
 
       renderProbabilityBuckets('nfpBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Estimasi Model NFP', 'amber');
       document.getElementById('nfpTiersContainer').innerHTML = [tiers.utama, tiers.konfirmasi, tiers.tambahan]
@@ -2833,8 +3008,50 @@
       }
     }
 
+    function renderCpiFourModels(cpiModels) {
+      const box = document.getElementById('cpiFourModelsGrid');
+      if (!box || !cpiModels) return;
+      const cards = [cpiModels.headline_mom, cpiModels.headline_yoy, cpiModels.core_mom, cpiModels.core_yoy].filter(Boolean);
+      box.innerHTML = cards.map(m => {
+        const valStr = m.latest_official_pct !== null && m.latest_official_pct !== undefined
+          ? `${m.model_id.endsWith('MOM') && m.latest_official_pct > 0 ? '+' : ''}${Number(m.latest_official_pct).toFixed(2)}%`
+          : 'N/A';
+        let extra = '';
+        if (m.base_effect) {
+          const be = m.base_effect;
+          const dropStr = be.dropping_mom_pct !== null && be.dropping_mom_pct !== undefined ? `${be.dropping_mom_pct > 0 ? '+' : ''}${Number(be.dropping_mom_pct).toFixed(2)}%` : 'N/A';
+          const shiftStr = be.base_effect_vs_3m_pace_pp !== null && be.base_effect_vs_3m_pace_pp !== undefined ? `${be.base_effect_vs_3m_pace_pp > 0 ? '+' : ''}${Number(be.base_effect_vs_3m_pace_pp).toFixed(2)} pp` : '-';
+          extra = `
+            <div class="mt-2 pt-2 border-t border-terminal-border/70 text-[10px] font-mono space-y-0.5">
+              <div class="text-amber-300 font-semibold">Base Effect (${escapeHtml(be.dropping_period || 't-12')}): Drop ${escapeHtml(dropStr)} &rarr; ${escapeHtml(shiftStr)}</div>
+              <div class="text-slate-400">${escapeHtml(be.direction || '')}</div>
+            </div>
+          `;
+        } else if (m.recent_3m_avg_pct !== null && m.recent_3m_avg_pct !== undefined) {
+          extra = `
+            <div class="mt-2 pt-2 border-t border-terminal-border/70 text-[10px] font-mono text-sky-300">
+              Rata-rata MoM 3B terakhir: ${m.recent_3m_avg_pct > 0 ? '+' : ''}${Number(m.recent_3m_avg_pct).toFixed(2)}%
+            </div>
+          `;
+        }
+        return `
+          <div class="p-3 rounded-lg bg-terminal-panel border border-terminal-border flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-100">${escapeHtml(m.title)}</span>
+                <span class="text-[10px] font-mono text-slate-400">${escapeHtml(m.latest_period || '-')}</span>
+              </div>
+              <div class="text-xl font-mono font-bold text-rose-300 tabular-nums mt-1">${escapeHtml(valStr)}</div>
+              <div class="text-[10px] text-slate-400 mt-1 leading-snug">${escapeHtml(m.basis || '')}</div>
+            </div>
+            ${extra}
+          </div>
+        `;
+      }).join('');
+    }
+
     function renderCpiPredictor(data) {
-      const { meta, estimate, tiers } = data;
+      const { meta, estimate, tiers, reference_period_engine, cpi_models } = data;
       const lastCpiLbl = meta.latest_official_cpi_yoy !== null && meta.latest_official_cpi_yoy !== undefined ? `${meta.latest_official_cpi_yoy}%` : 'N/A';
       document.getElementById('cpiMetaBadge').textContent =
         `✅ ${meta.valid_released_count}/${meta.total_indicators} Rilis Valid • ⏳ ${meta.waiting_release_count} Menunggu • CPI Terakhir: ${lastCpiLbl}`;
@@ -2847,6 +3064,10 @@
       scEl.textContent = `${sc > 0 ? '+' : ''}${sc.toFixed(1)}`;
       scEl.className = `text-2xl sm:text-3xl font-mono font-bold tabular-nums mt-0.5 ${sc >= 12 ? 'text-emerald-400' : sc <= -12 ? 'text-rose-400' : 'text-amber-300'}`;
       document.getElementById('cpiCountsLabel').textContent = `${estimate.counts.hot} Panas / ${estimate.counts.cool} Dingin / ${estimate.counts.waiting} Tunggu`;
+
+      const cpiBanner = document.getElementById('cpiRefPeriodBanner');
+      if (cpiBanner && reference_period_engine) cpiBanner.innerHTML = renderRefPeriodBannerHtml(reference_period_engine);
+      renderCpiFourModels(cpi_models);
 
       renderProbabilityBuckets('cpiBucketsGrid', estimate.buckets, estimate.most_likely_bucket?.key, 'Estimasi Model CPI YoY', 'rose');
       document.getElementById('cpiTiersContainer').innerHTML = [tiers.utama, tiers.tambahan]
@@ -3145,6 +3366,158 @@
     let btTabLoaded = false;
     let btOosChartInstance = null;
 
+    let rpRulesLoaded = false;
+
+    function renderRefPeriodComparison(rp) {
+      const verdictEl = document.getElementById('rpVerdictBanner');
+      const auditEl = document.getElementById('rpAuditBadge');
+      const cmpBody = document.getElementById('rpCompareTableBody');
+      const lbBody = document.getElementById('rpLookbackTableBody');
+      const swBox = document.getElementById('rpWeeklySurveyBox');
+      const swBody = document.getElementById('rpWeeklySurveyBody');
+      if (!cmpBody) return;
+
+      if (!rp || rp.status !== 'ok') {
+        verdictEl.textContent = rp?.detail || 'Data historis belum cukup untuk membandingkan Pendekatan A/B/C/D.';
+        auditEl.textContent = 'Anti-Leakage Audit: --';
+        cmpBody.innerHTML = `<tr><td colspan="10" class="py-6 text-center text-amber-300 font-mono">${escapeHtml(rp?.detail || 'Insufficient Historical Data')}</td></tr>`;
+        lbBody.innerHTML = '<tr><td colspan="9" class="py-5 text-center text-slate-500">Data belum cukup.</td></tr>';
+        swBox.classList.add('hidden');
+        return;
+      }
+
+      const rec = rp.recommended_approach || {};
+      verdictEl.textContent = rec.verdict || '';
+      const aud = rp.validation_config?.anti_leakage_audit || {};
+      auditEl.innerHTML = aud.passed
+        ? `<span class="px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/70">ANTI-LEAKAGE PASS (0 pelanggaran) • OOS ${escapeHtml(rp.validation_config.test_start)}–${escapeHtml(rp.validation_config.test_end)}</span>`
+        : `<span class="px-2 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-700/70">LEAKAGE WARNING (${aud.leakage_violations || 0})</span>`;
+
+      const fmtNum = (v, dec = 3) => (v === null || v === undefined ? '—' : Number(v).toFixed(dec));
+      const fmtDelta = (v) => {
+        if (v === null || v === undefined) return '<span class="text-slate-500">—</span>';
+        const cls = v > 0 ? 'text-emerald-400 font-bold' : v < 0 ? 'text-rose-400' : 'text-slate-400';
+        return `<span class="${cls}">${v > 0 ? '+' : ''}${Number(v).toFixed(4)}</span>`;
+      };
+
+      const appRows = (rp.approaches || []).map(a => {
+        const isBest = a.approach === rec.approach;
+        const ipv = a.incremental_predictive_value || {};
+        return `
+          <tr class="${isBest ? 'bg-emerald-950/25' : 'hover:bg-terminal-panel/60'}">
+            <td class="py-2 px-3">
+              <div class="font-semibold text-slate-100 flex items-center gap-1.5">
+                ${escapeHtml(a.name)}
+                ${isBest ? '<span class="px-1.5 py-0.5 rounded text-[9px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/50">TERBAIK (OOS)</span>' : ''}
+              </div>
+              <div class="text-[10px] text-slate-400">${escapeHtml(a.description || '')}</div>
+            </td>
+            <td class="py-2 px-3 text-right font-mono">${a.sample_size ?? '—'}</td>
+            <td class="py-2 px-3 text-right font-mono font-bold text-slate-100">${fmtNum(a.mae, 4)}</td>
+            <td class="py-2 px-3 text-right font-mono">${fmtNum(a.rmse, 4)}</td>
+            <td class="py-2 px-3 text-right font-mono">${fmtNum(a.mean_error, 4)}</td>
+            <td class="py-2 px-3 text-right font-mono">${fmtNum(a.r_squared, 3)}</td>
+            <td class="py-2 px-3 text-right font-mono">${a.directional_accuracy_pct !== null && a.directional_accuracy_pct !== undefined ? `${a.directional_accuracy_pct}%` : '—'}</td>
+            <td class="py-2 px-3 text-right font-mono">${a.interval_coverage_pct !== null && a.interval_coverage_pct !== undefined ? `${a.interval_coverage_pct}%` : '—'}</td>
+            <td class="py-2 px-3 text-right font-mono">${fmtDelta(ipv.mae_gain_vs_approach_a)}</td>
+            <td class="py-2 px-3 text-right font-mono">${fmtDelta(ipv.mae_gain_vs_previous)}</td>
+          </tr>
+        `;
+      });
+
+      const baseRows = (rp.baselines || []).map(b => `
+        <tr class="bg-terminal-bg/40 text-slate-400">
+          <td class="py-2 px-3">
+            <div class="font-mono text-slate-300">${escapeHtml(b.name)}</div>
+            ${b.note ? `<div class="text-[10px] text-amber-300/80">${escapeHtml(b.note)}</div>` : ''}
+          </td>
+          <td class="py-2 px-3 text-right font-mono">${b.sample_size ?? 0}</td>
+          <td class="py-2 px-3 text-right font-mono">${b.available ? fmtNum(b.mae, 4) : 'N/A'}</td>
+          <td class="py-2 px-3 text-right font-mono">${b.available ? fmtNum(b.rmse, 4) : 'N/A'}</td>
+          <td class="py-2 px-3 text-right font-mono">${b.available ? fmtNum(b.mean_error, 4) : 'N/A'}</td>
+          <td class="py-2 px-3 text-right font-mono">${b.available ? fmtNum(b.r_squared, 3) : 'N/A'}</td>
+          <td class="py-2 px-3 text-right font-mono">${b.available && b.directional_accuracy_pct !== null ? `${b.directional_accuracy_pct}%` : 'N/A'}</td>
+          <td class="py-2 px-3 text-right font-mono">—</td>
+          <td class="py-2 px-3 text-right font-mono">—</td>
+          <td class="py-2 px-3 text-right font-mono">—</td>
+        </tr>
+      `);
+      cmpBody.innerHTML = appRows.concat(baseRows).join('');
+
+      // Lookback Optimization Matrix (1, 3, 6, 12, 24, 36, 60m)
+      const lbs = rp.lookback_analysis || [];
+      if (!lbs.length) {
+        lbBody.innerHTML = '<tr><td colspan="9" class="py-5 text-center text-slate-500">Belum ada indikator aktif untuk uji lookback.</td></tr>';
+      } else {
+        lbBody.innerHTML = lbs.map(ind => {
+          const byW = {};
+          (ind.windows || []).forEach(w => { byW[w.lookback_months] = w; });
+          const cells = [1, 3, 6, 12, 24, 36, 60].map(m => {
+            const w = byW[m];
+            if (!w || w.status !== 'ok') return '<td class="py-2 px-2 text-right text-slate-600">—</td>';
+            const isB = ind.best_lookback_months === m;
+            return `<td class="py-2 px-2 text-right ${isB ? 'text-emerald-300 font-bold bg-emerald-950/40' : 'text-slate-300'}">${Number(w.oos_mae).toFixed(3)}</td>`;
+          }).join('');
+          const bestLbl = ind.best_lookback_months ? `${ind.best_lookback_months} Bln` : 'N/A';
+          return `
+            <tr class="hover:bg-terminal-panel/50">
+              <td class="py-2 px-3 font-sans text-slate-200">${escapeHtml(ind.indicator_name)}</td>
+              ${cells}
+              <td class="py-2 px-3 text-center"><span class="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-800/70 text-[10px]">${escapeHtml(bestLbl)}</span></td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      // NFP Weekly Survey-Week Relevance Test
+      const swList = rp.weekly_survey_week_analysis || [];
+      if (swList.length) {
+        swBox.classList.remove('hidden');
+        swBody.innerHTML = swList.map(s => {
+          const mRows = (s.modes || []).map(m => {
+            const isB = m.mode === s.best_week_mode;
+            return `
+              <tr class="${isB ? 'bg-amber-950/30 text-amber-200 font-semibold' : 'text-slate-300'}">
+                <td class="py-1.5 px-2.5">${escapeHtml(m.label)}</td>
+                <td class="py-1.5 px-2 text-right font-mono">${m.oos_mae !== null && m.oos_mae !== undefined ? Number(m.oos_mae).toFixed(2) : '—'}</td>
+                <td class="py-1.5 px-2 text-right font-mono">${m.pearson_r !== null && m.pearson_r !== undefined ? Number(m.pearson_r).toFixed(2) : '—'}</td>
+                <td class="py-1.5 px-2 text-right font-mono">${m.coverage_pct ?? 0}%</td>
+              </tr>
+            `;
+          }).join('');
+          return `
+            <div class="rounded-lg border border-terminal-border bg-terminal-panel/40 overflow-hidden">
+              <div class="px-3 py-2 bg-terminal-panel border-b border-terminal-border flex justify-between items-center text-xs">
+                <span class="font-bold text-slate-100">${escapeHtml(s.name)} (${escapeHtml(s.series_id)})</span>
+                <span class="font-mono text-[10px] text-amber-300">Terbaik: ${escapeHtml(s.best_week_label || 'N/A')}</span>
+              </div>
+              <table class="w-full text-left border-collapse text-[11px]">
+                <thead><tr class="border-b border-terminal-border text-slate-500 font-mono text-[10px]"><th class="py-1.5 px-2.5">Pilihan Pekan</th><th class="py-1.5 px-2 text-right">OOS MAE</th><th class="py-1.5 px-2 text-right">r</th><th class="py-1.5 px-2 text-right">Cov</th></tr></thead>
+                <tbody class="divide-y divide-terminal-border/50">${mRows}</tbody>
+              </table>
+            </div>
+          `;
+        }).join('');
+      } else {
+        swBox.classList.add('hidden');
+      }
+    }
+
+    function renderRefPeriodRulesCatalog(rulesData) {
+      const tbody = document.getElementById('rpRulesCatalogBody');
+      if (!tbody || !rulesData || !rulesData.events) return;
+      rpRulesLoaded = true;
+      tbody.innerHTML = rulesData.events.map(ev => `
+        <tr class="hover:bg-terminal-panel/50 align-top">
+          <td class="py-2 px-3 font-semibold text-slate-100 whitespace-nowrap">${escapeHtml(ev.name)} <span class="text-[10px] font-mono text-slate-500">(${escapeHtml(ev.event_id)})</span></td>
+          <td class="py-2 px-2 font-mono text-sky-300 whitespace-nowrap">${escapeHtml(ev.frequency)}</td>
+          <td class="py-2 px-2 font-mono text-emerald-300 whitespace-nowrap">${escapeHtml(ev.reference_rule)}</td>
+          <td class="py-2 px-3 text-slate-300"><div>${escapeHtml(ev.approach)}</div><div class="text-[10px] text-slate-500">${escapeHtml(ev.comparison_basis)}</div></td>
+          <td class="py-2 px-3 text-slate-400 text-[10px]">${escapeHtml(ev.notes)}</td>
+        </tr>
+      `).join('');
+    }
+
     async function runBacktestUI() {
       btTabLoaded = true;
       const metric = document.getElementById('btMetricSelect').value;
@@ -3160,14 +3533,22 @@
       statusBanner.classList.add('hidden');
       modelsBody.innerHTML = '<tr><td colspan="10" class="py-8 text-center text-slate-400 font-mono">Menjalankan walk-forward backtest out-of-sample...</td></tr>';
       contribBody.innerHTML = '<tr><td colspan="8" class="py-8 text-center text-slate-400 font-mono">Menghitung korelasi &amp; kontribusi prediktif indikator...</td></tr>';
+      const rpCmpBody = document.getElementById('rpCompareTableBody');
+      if (rpCmpBody) rpCmpBody.innerHTML = '<tr><td colspan="10" class="py-6 text-center text-slate-400 font-mono">Membandingkan Pendekatan A / B / C / D &amp; menguji lookback 1–60 bulan...</td></tr>';
 
       try {
-        const [btResp, cResp] = await Promise.all([
+        const reqs = [
           fetch(`/api/backtesting/run?target_metric=${encodeURIComponent(metric)}&window_type=${encodeURIComponent(winType)}`),
           fetch(`/api/backtesting/contribution?target_metric=${encodeURIComponent(metric)}`),
-        ]);
+          fetch(`/api/reference-period/compare?target_metric=${encodeURIComponent(metric)}`),
+        ];
+        if (!rpRulesLoaded) reqs.push(fetch('/api/reference-period/rules'));
+
+        const resps = await Promise.all(reqs);
+        const btResp = resps[0], cResp = resps[1], rpResp = resps[2], rulesResp = resps[3];
         const btData = await btResp.json();
         const cData = await cResp.json();
+        const rpData = await rpResp.json();
 
         if (!btResp.ok) throw new Error(btData.detail || `Backtest HTTP ${btResp.status}`);
         renderBacktestResults(btData);
@@ -3175,6 +3556,10 @@
           renderContributionTable(cData);
         } else {
           contribBody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-rose-400 font-mono">Gagal memuat kontribusi: ${escapeHtml(cData.detail || cResp.status)}</td></tr>`;
+        }
+        renderRefPeriodComparison(rpData);
+        if (rulesResp && rulesResp.ok) {
+          renderRefPeriodRulesCatalog(await rulesResp.json());
         }
       } catch (err) {
         statusBanner.textContent = `Gagal menjalankan backtest: ${err.message}`;

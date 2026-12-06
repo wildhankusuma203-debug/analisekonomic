@@ -650,12 +650,13 @@ async def fetch_fred_series(
     if not refresh and cached and (now_ts - cached[0]) < ttl:
         return cached[1]
 
+    obs_limit = 45 if cfg.get("frequency") in ("Harian", "Mingguan") else 18
     params = {
         "series_id": series_id,
         "api_key": api_key,
         "file_type": "json",
         "sort_order": "desc",
-        "limit": 18,
+        "limit": obs_limit,
         "units": cfg["units"],
     }
     last_exc: Optional[Exception] = None
@@ -2192,6 +2193,22 @@ NFP_OFFICIAL_FRED_SERIES: List[Dict[str, Any]] = [
         "description": "Survei aktivitas & ketenagakerjaan manufaktur regional Philadelphia Fed.",
         "education": "Survei Regional Fed (Philly, Empire State, Richmond, Dallas) dirilis lebih awal tiap bulan dan memberi petunjuk arah ISM & NFP.",
     },
+    {
+        "series_id": "AWHAETP",
+        "name": "Average Weekly Hours (All Private Employees)",
+        "short_name": "Avg Weekly Hours",
+        "cluster": "nfp_extra",
+        "cluster_label": "NFP Tambahan",
+        "units": "lin",
+        "direction": 1,
+        "weight": 15,
+        "scale": 0.15,
+        "display_format": "pts",
+        "frequency": "Bulanan",
+        "target_line": 34.3,
+        "description": "Rata-rata jam kerja mingguan pekerja sektor swasta AS (BLS).",
+        "education": "Perusahaan biasanya memotong atau menambah jam kerja sebelum mem-PHK atau merekrut karyawan baru. Terbit bersamaan NFP sehingga nilai periode target tidak tersedia sebelum rilis (LAGGED DATA).",
+    },
 ]
 
 CPI_OFFICIAL_FRED_SERIES: List[Dict[str, Any]] = [
@@ -2338,6 +2355,70 @@ CPI_OFFICIAL_FRED_SERIES: List[Dict[str, Any]] = [
         "target_line": 0.0,
         "description": "Indeks volume & tekanan logistik/pengiriman barang AS (US DOT).",
         "education": "Lonjakan aktivitas & biaya pengiriman/logistik menjadi sinyal bottleneck rantai pasok yang mendorong inflasi barang.",
+    },
+    {
+        "series_id": "WPSFD4131",
+        "name": "Core PPI (Final Demand ex Food & Energy YoY)",
+        "short_name": "Core PPI YoY",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Utama",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 18,
+        "scale": 0.40,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 2.0,
+        "description": "Inflasi produsen inti tanpa pangan & energi (BLS).",
+        "education": "Core PPI menjadi indikator awal tekanan biaya produsen yang merembet ke Core CPI barang dan jasa.",
+    },
+    {
+        "series_id": "DCOILWTICO",
+        "name": "WTI Crude Oil Spot Price",
+        "short_name": "WTI Crude Oil",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Utama",
+        "units": "lin",
+        "direction": 1,
+        "weight": 14,
+        "scale": 5.0,
+        "display_format": "pts",
+        "frequency": "Harian",
+        "target_line": 75.0,
+        "description": "Harga spot minyak mentah WTI harian (USD/barel, EIA/FRED).",
+        "education": "Untuk analisis CPI digunakan rata-rata harga WTI di dalam bulan referensi (bukan harga spot terakhir setelah bulan berakhir).",
+    },
+    {
+        "series_id": "DHHNGSP",
+        "name": "Henry Hub Natural Gas Spot Price",
+        "short_name": "Natural Gas",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "lin",
+        "direction": 1,
+        "weight": 10,
+        "scale": 0.60,
+        "display_format": "pts",
+        "frequency": "Harian",
+        "target_line": 3.0,
+        "description": "Harga spot gas alam Henry Hub harian (USD/MMBtu, EIA/FRED).",
+        "education": "Mendorong komponen utilitas gas pipa rumah tangga pada Headline CPI energi.",
+    },
+    {
+        "series_id": "CPIUFDSL",
+        "name": "CPI Food (All Urban Consumers YoY)",
+        "short_name": "CPI Food YoY",
+        "cluster": "cpi_extra",
+        "cluster_label": "CPI Tambahan",
+        "units": "pc1",
+        "direction": 1,
+        "weight": 12,
+        "scale": 0.35,
+        "display_format": "pct",
+        "frequency": "Bulanan",
+        "target_line": 2.5,
+        "description": "Inflasi komponen pangan pada CPI (BLS).",
+        "education": "Terbit bersamaan dengan laporan CPI sehingga hanya periode sebelumnya yang sah dipakai sebelum rilis (LAGGED DATA).",
     },
 ]
 
@@ -2595,6 +2676,102 @@ def _avg_valid_score(items: List[Dict[str, Any]]) -> Tuple[Optional[float], int,
     return (round(sum(valid) / len(valid), 1), len(valid), waiting)
 
 
+try:
+    from api.reference_period.comparison import run_reference_period_comparison
+    from api.reference_period.configs import (
+        LOOKBACK_CANDIDATES_MONTHS,
+        RELEVANCE_STATUSES,
+        RELEVANCE_STATUS_DESCRIPTIONS,
+        list_rules_catalog,
+    )
+    from api.reference_period.engine import (
+        annotate_live_indicator,
+        compute_cpi_base_effect,
+        resolve_target_context,
+        summarize_period_completeness,
+    )
+except ImportError:
+    from reference_period.comparison import run_reference_period_comparison
+    from reference_period.configs import (
+        LOOKBACK_CANDIDATES_MONTHS,
+        RELEVANCE_STATUSES,
+        RELEVANCE_STATUS_DESCRIPTIONS,
+        list_rules_catalog,
+    )
+    from reference_period.engine import (
+        annotate_live_indicator,
+        compute_cpi_base_effect,
+        resolve_target_context,
+        summarize_period_completeness,
+    )
+
+_FRED_MOM_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_CONTRIB_CACHE: Dict[str, Tuple[float, Dict[str, Dict[str, Any]]]] = {}
+
+
+async def _fetch_fred_mom_history(
+    client: httpx.AsyncClient,
+    series_id: str,
+    api_key: str,
+    semaphore: asyncio.Semaphore,
+    refresh: bool = False,
+) -> List[Dict[str, Any]]:
+    """Fetch 24 monthly MoM % observations (`units=pch`) from FRED for CPI MoM & Base Effect."""
+    now_ts = time.time()
+    cached = _FRED_MOM_CACHE.get(series_id)
+    if not refresh and cached and (now_ts - cached[0]) < 21600.0:
+        return cached[1]
+    if not api_key:
+        return cached[1] if cached else []
+    params = {
+        "series_id": series_id,
+        "api_key": api_key,
+        "file_type": "json",
+        "sort_order": "desc",
+        "limit": 24,
+        "units": "pch",
+    }
+    try:
+        async with semaphore:
+            resp = await client.get(FRED_BASE_URL, params=params)
+            resp.raise_for_status()
+            payload = resp.json()
+        rows = [
+            {"date": o["date"], "reference_period": o["date"][:7], "value": round(float(o["value"]), 4)}
+            for o in reversed(payload.get("observations", []))
+            if _is_valid_number(o.get("value"))
+        ]
+        _FRED_MOM_CACHE[series_id] = (time.time(), rows)
+        return rows
+    except Exception:
+        return cached[1] if cached else []
+
+
+def _get_cached_contribution_map(target_metric: str) -> Dict[str, Dict[str, Any]]:
+    """
+    Non-blocking lookup of empirical Stage 2 historical indicator contributions when the
+    Historical DB is already populated. Never triggers slow ingestion inside live endpoints
+    and NEVER invents manual weights if no historical backtest data is available.
+    """
+    now_ts = time.time()
+    cached = _CONTRIB_CACHE.get(target_metric)
+    if cached and (now_ts - cached[0]) < 1800.0:
+        return cached[1]
+    try:
+        db = get_historical_db()
+        row = db.query_one("SELECT COUNT(*) AS c FROM economic_events WHERE target_metric = ?", (target_metric,))
+        if not row or int(row.get("c") or 0) < 12:
+            return {}
+        report = analyze_indicator_contributions(db, target_metric=target_metric)
+        if report.get("status") != "ok":
+            return {}
+        out = {ind["series_id"]: ind for ind in report.get("indicators", []) if ind.get("series_id")}
+        _CONTRIB_CACHE[target_metric] = (now_ts, out)
+        return out
+    except Exception:
+        return {}
+
+
 @app.get("/api/nfp-predictor")
 @app.get("/nfp-predictor")
 async def get_nfp_predictor(
@@ -2759,13 +2936,64 @@ async def get_nfp_predictor(
             signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
         _build_strict_indicator_item(
-            16, "tambahan", "ETI-Proxy (Komposit 5 Seri FRED)",
+            16, "tambahan", "Average Weekly Hours (Private)",
+            "Rata-rata jam kerja mingguan pekerja swasta (terbit bersamaan NFP -> LAGGED)",
+            fred_map.get("AWHAETP"), None,
+            "FRED Resmi (AWHAETP)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
+        ),
+        _build_strict_indicator_item(
+            17, "tambahan", "ETI-Proxy (Komposit 5 Seri FRED)",
             "Proksi tren ketenagakerjaan gabungan dari 5 seri resmi FRED (bukan angka resmi Conference Board)",
             eti_synthetic, None,
             "Komposit 5 Seri FRED", calendar_only=False, is_inverse=False,
             signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
     ]
+
+    # Economic Reference Period Engine annotation for NFP (survey week of 12th, same-period priority, lagged JOLTS)
+    nfp_cal_target = _match_calendar_event(cal_events, ["non-farm employment change", "non-farm payrolls", "nonfarm payrolls"])
+    nfp_target_ctx = resolve_target_context("NFP", cal_event=nfp_cal_target)
+    nfp_contrib_map = _get_cached_contribution_map("PAYEMS_MOM")
+    nfp_cal_matches = {
+        "ADP": _match_calendar_event(cal_events, ["adp non-farm", "adp nonfarm", "adp employment"]),
+        "ISM_SRV_EMP": _match_calendar_event(cal_events, ["ism services employment", "ism services pmi", "ism services"]),
+        "ISM_MFG_EMP": _match_calendar_event(cal_events, ["ism manufacturing employment", "ism manufacturing pmi", "ism manufacturing"]),
+        "ICSA": _match_calendar_event(cal_events, ["unemployment claims", "jobless claims"]),
+        "CCSA": _match_calendar_event(cal_events, ["continuing claims"]),
+        "JTSJOL": _match_calendar_event(cal_events, ["jolts"]),
+        "CHALLENGER": _match_calendar_event(cal_events, ["challenger job cuts", "challenger"]),
+        "CB_CONF": _match_calendar_event(cal_events, ["cb consumer confidence", "consumer confidence"]),
+        "UMCSENT": _match_calendar_event(cal_events, ["uom consumer sentiment", "michigan"]),
+        "NFIB": _match_calendar_event(cal_events, ["nfib"]),
+        "PHILLY": _match_calendar_event(cal_events, ["empire state", "philly fed", "richmond", "dallas"]),
+    }
+    nfp_key_map = [
+        (tier_a[0], "ADP", None),
+        (tier_a[1], "ISM_SRV_EMP", None),
+        (tier_a[2], "ISM_MFG_EMP", None),
+        (tier_a[3], "ICSA", fred_map.get("ICSA")),
+        (tier_a[4], "CCSA", fred_map.get("CCSA")),
+        (tier_a[5], "JTSJOL", fred_map.get("JTSJOL")),
+        (tier_b[0], "JTSHIL", fred_map.get("JTSHIL")),
+        (tier_b[1], "JTSQUL", fred_map.get("JTSQUL")),
+        (tier_b[2], "CHALLENGER", None),
+        (tier_b[3], "CB_CONF", None),
+        (tier_b[4], "UMCSENT", fred_map.get("UMCSENT")),
+        (tier_b[5], "NFIB", None),
+        (tier_c[0], "IHLIDXUS", fred_map.get("IHLIDXUS")),
+        (tier_c[1], "TEMPHELPS", fred_map.get("TEMPHELPS")),
+        (tier_c[2], "PHILLY", fred_map.get("GACDFSA066MSFRBPHI")),
+        (tier_c[3], "AWHAETP", fred_map.get("AWHAETP")),
+        (tier_c[4], "HIST_NFP", eti_synthetic),
+    ]
+    for it, ikey, f_obj in nfp_key_map:
+        sid = it.get("series_id")
+        annotate_live_indicator(
+            it, "NFP", ikey, nfp_target_ctx,
+            fred_item=f_obj, cal_event=nfp_cal_matches.get(ikey),
+            historical_contribution=nfp_contrib_map.get(sid),
+        )
 
     sa, valid_a, wait_a = _avg_valid_score(tier_a)
     sb, valid_b, wait_b = _avg_valid_score(tier_b)
@@ -2778,6 +3006,7 @@ async def get_nfp_predictor(
     ) if active_w > 0 else 0.0
 
     all_16 = tier_a + tier_b + tier_c
+    nfp_ref_summary = summarize_period_completeness(all_16, nfp_target_ctx)
     valid_items = [i for i in all_16 if i["included_in_score"] and i["score"] is not None]
     waiting_count = len(all_16) - len(valid_items)
     strong_cnt = sum(1 for i in valid_items if i["score"] >= 12)
@@ -2844,7 +3073,7 @@ async def get_nfp_predictor(
         ]
         most_likely = max(buckets, key=lambda b: b["probability_pct"])
         summary_text = (
-            f"Estimasi model memakai {len(valid_items)}/16 data resmi valid ({waiting_count} menunggu rilis). "
+            f"Estimasi model memakai {len(valid_items)}/{len(all_16)} data resmi valid ({waiting_count} menunggu rilis) untuk periode referensi {nfp_target_ctx['reference_period']}. "
             f"Skor NFP {nfp_composite:+.1f} + baseline 3M ({base_nfp_k:.0f}K) → kisaran {confidence_band} (titik tengah ~{est_nfp_k}K, σ=65K). "
             f"Zona kecenderungan tertinggi: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
         )
@@ -2857,7 +3086,7 @@ async def get_nfp_predictor(
     elapsed_ms = round((time.perf_counter() - started) * 1000)
     payload = {
         "meta": {
-            "total_indicators": 16,
+            "total_indicators": len(all_16),
             "valid_released_count": len(valid_items),
             "waiting_release_count": waiting_count,
             "elapsed_ms": elapsed_ms,
@@ -2866,6 +3095,7 @@ async def get_nfp_predictor(
             "fcs_status": calendar_data.get("fcs_status", "unconfigured"),
             "refresh_forced": effective_refresh,
         },
+        "reference_period_engine": nfp_ref_summary,
         "estimate": {
             "data_incomplete": data_incomplete,
             "nfp_composite_score": nfp_composite,
@@ -2928,116 +3158,190 @@ async def get_cpi_predictor(
             for cfg in all_needed
         ]
         cal_task = fetch_faireconomy_usd(client, refresh=effective_refresh)
-        results = await asyncio.gather(cal_task, *fred_tasks)
+        mom_hl_task = _fetch_fred_mom_history(client, "CPIAUCSL", fred_api_key, semaphore, refresh=effective_refresh)
+        mom_core_task = _fetch_fred_mom_history(client, "CPILFESL", fred_api_key, semaphore, refresh=effective_refresh)
+        results = await asyncio.gather(cal_task, mom_hl_task, mom_core_task, *fred_tasks)
 
     calendar_data: Dict[str, Any] = results[0]
+    cpi_mom_hist: List[Dict[str, Any]] = results[1]
+    core_cpi_mom_hist: List[Dict[str, Any]] = results[2]
     cal_events = calendar_data.get("events", [])
-    fred_map: Dict[str, Dict[str, Any]] = {r["series_id"]: r for r in results[1:]}
+    fred_map: Dict[str, Dict[str, Any]] = {r["series_id"]: r for r in results[3:]}
 
-    # Exact 14 CPI indicators requested: A. Utama (7), B. Tambahan (7)
     tier_a = [
         _build_strict_indicator_item(
             1, "utama", "PPI (Producer Price Index)",
             "Mengukur perubahan harga di tingkat produsen",
-            fred_map.get("WPSFD49207"), _match_calendar_event(cal_events, ["ppi", "core ppi"]),
+            fred_map.get("WPSFD49207"), _match_calendar_event(cal_events, ["ppi y/y", "ppi m/m", "ppi"]),
             "FRED Resmi (WPSFD49207)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            2, "utama", "Import Price Index",
+            2, "utama", "Core PPI (Ex Food & Energy)",
+            "Mengukur tekanan harga produsen inti (pass-through ke Core CPI)",
+            fred_map.get("WPSFD4131"), _match_calendar_event(cal_events, ["core ppi"]),
+            "FRED Resmi (WPSFD4131)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            3, "utama", "Import Price Index",
             "Mengukur perubahan harga barang impor",
             fred_map.get("IR"), _match_calendar_event(cal_events, ["import prices", "import price"]),
             "FRED Resmi (IR)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            3, "utama", "ISM Manufacturing Prices Paid",
+            4, "utama", "ISM Manufacturing Prices Paid",
             "Mengukur tekanan harga bahan baku manufaktur",
             None, _match_calendar_event(cal_events, ["ism manufacturing prices paid", "ism manufacturing prices"]),
             "Kalender USD Resmi", calendar_only=True, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            4, "utama", "ISM Services Prices Paid",
+            5, "utama", "ISM Services Prices Paid",
             "Mengukur tekanan harga sektor jasa",
             None, _match_calendar_event(cal_events, ["ism services prices paid", "ism services prices"]),
             "Kalender USD Resmi", calendar_only=True, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            5, "utama", "Average Hourly Earnings",
+            6, "utama", "Average Hourly Earnings (Wage Growth)",
             "Mengukur pertumbuhan upah pekerja",
             fred_map.get("CES0500000003"), _match_calendar_event(cal_events, ["average hourly earnings"]),
             "FRED Resmi (CES0500000003)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            6, "utama", "Employment Cost Index (ECI)",
+            7, "utama", "Employment Cost Index (ECI)",
             "Mengukur biaya tenaga kerja resmi perusahaan AS",
             fred_map.get("ECIWAG"), _match_calendar_event(cal_events, ["employment cost index"]),
             "FRED Resmi (ECIWAG)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            7, "utama", "Gasoline Prices / Crude Oil",
-            "Membaca potensi perubahan harga energi",
-            fred_map.get("GASREGW"), _match_calendar_event(cal_events, ["crude oil inventories"]),
+            8, "utama", "Gasoline Prices (Rata-Rata Bulan Referensi)",
+            "Harga bensin ritel AS dalam bulan referensi (komponen energi Headline CPI)",
+            fred_map.get("GASREGW"), None,
             "FRED Resmi (GASREGW)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            9, "utama", "WTI Crude Oil (Rata-Rata Bulan Referensi)",
+            "Harga minyak mentah WTI rata-rata dalam bulan referensi",
+            fred_map.get("DCOILWTICO"), _match_calendar_event(cal_events, ["crude oil inventories"]),
+            "FRED Resmi (DCOILWTICO)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
     ]
 
     tier_b = [
         _build_strict_indicator_item(
-            8, "tambahan", "NY Fed Inflation Expectations",
-            "Ekspektasi inflasi masyarakat (1-Year Expected Inflation)",
+            10, "tambahan", "Natural Gas Prices (Henry Hub)",
+            "Harga gas alam bulan referensi (komponen utilitas energi CPI)",
+            fred_map.get("DHHNGSP"), None,
+            "FRED Resmi (DHHNGSP)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            11, "tambahan", "Food Prices (CPI Food YoY)",
+            "Tekanan inflasi pangan (terbit bersama CPI -> LAGGED DATA)",
+            fred_map.get("CPIUFDSL"), None,
+            "FRED Resmi (CPIUFDSL)", calendar_only=False, is_inverse=False,
+            signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
+        ),
+        _build_strict_indicator_item(
+            12, "tambahan", "NY Fed / Cleveland 1Y Inflation Expectations",
+            "Ekspektasi inflasi 1 tahun model Fed",
             fred_map.get("EXPINF1YR"), None,
             "FRED Resmi (EXPINF1YR)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            9, "tambahan", "Michigan Inflation Expectations",
+            13, "tambahan", "Michigan Inflation Expectations",
             "Ekspektasi inflasi konsumen (University of Michigan)",
             fred_map.get("MICH"), _match_calendar_event(cal_events, ["uom inflation expectations"]),
             "FRED Resmi (MICH)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            10, "tambahan", "Consumer Inflation Expectations (1Y & 5Y Breakeven)",
-            "Perkiraan inflasi satu dan beberapa tahun ke depan",
+            14, "tambahan", "5Y Breakeven Inflation Expectations",
+            "Ekspektasi inflasi pasar obligasi rata-rata bulan referensi",
             fred_map.get("T5YIE"), None,
             "FRED Resmi (T5YIE)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            11, "tambahan", "Zillow / Primary Rent Index",
-            "Membaca perubahan harga sewa rumah utama",
+            15, "tambahan", "Rental Inflation (CPI Primary Rent YoY)",
+            "Inflasi sewa tempat tinggal utama (terbit bersama CPI -> LAGGED)",
             fred_map.get("CUSR0000SEHA"), None,
             "FRED Resmi (CUSR0000SEHA)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            12, "tambahan", "New Tenant / Owners' Equivalent Rent Index",
-            "Membaca tekanan harga sewa & shelter inti CPI",
+            16, "tambahan", "Shelter Inflation (Owners' Equivalent Rent YoY)",
+            "Tekanan shelter/OER inti CPI (terbit bersama CPI -> LAGGED)",
             fred_map.get("CUSR0000SEHC"), None,
             "FRED Resmi (CUSR0000SEHC)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            13, "tambahan", "Commodity Prices",
+            17, "tambahan", "Commodity Prices (Global Index YoY)",
             "Mengukur perubahan harga komoditas global",
             fred_map.get("PALLFNFINDEXM"), None,
             "FRED Resmi (PALLFNFINDEXM)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
-            14, "tambahan", "Shipping / Freight Costs",
+            18, "tambahan", "Shipping / Freight Costs",
             "Mengukur biaya & tekanan pengiriman barang logistik",
             fred_map.get("TSIFRGHT"), None,
             "FRED Resmi (TSIFRGHT)", calendar_only=False, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
     ]
+
+    # Economic Reference Period Engine annotation for CPI
+    cpi_cal_target = _match_calendar_event(cal_events, ["cpi y/y", "cpi m/m", "core cpi m/m", "core cpi y/y"])
+    cpi_target_ctx = resolve_target_context("CPI_YOY", cal_event=cpi_cal_target)
+    cpi_contrib_map = _get_cached_contribution_map("CPI_YOY")
+    cpi_cal_matches = {
+        "PPI_YOY": _match_calendar_event(cal_events, ["ppi y/y", "ppi m/m", "ppi"]),
+        "CORE_PPI_YOY": _match_calendar_event(cal_events, ["core ppi"]),
+        "IMPORT_YOY": _match_calendar_event(cal_events, ["import prices", "import price"]),
+        "ISM_MFG_PRICES": _match_calendar_event(cal_events, ["ism manufacturing prices paid", "ism manufacturing prices"]),
+        "ISM_SRV_PRICES": _match_calendar_event(cal_events, ["ism services prices paid", "ism services prices"]),
+        "AHE": _match_calendar_event(cal_events, ["average hourly earnings"]),
+        "ECI": _match_calendar_event(cal_events, ["employment cost index"]),
+        "WTI": _match_calendar_event(cal_events, ["crude oil inventories"]),
+        "MICH": _match_calendar_event(cal_events, ["uom inflation expectations"]),
+    }
+    cpi_key_map = [
+        (tier_a[0], "PPI_YOY", fred_map.get("WPSFD49207")),
+        (tier_a[1], "CORE_PPI_YOY", fred_map.get("WPSFD4131")),
+        (tier_a[2], "IMPORT_YOY", fred_map.get("IR")),
+        (tier_a[3], "ISM_MFG_PRICES", None),
+        (tier_a[4], "ISM_SRV_PRICES", None),
+        (tier_a[5], "AHE", fred_map.get("CES0500000003")),
+        (tier_a[6], "ECI", fred_map.get("ECIWAG")),
+        (tier_a[7], "GASOLINE", fred_map.get("GASREGW")),
+        (tier_a[8], "WTI", fred_map.get("DCOILWTICO")),
+        (tier_b[0], "NATGAS", fred_map.get("DHHNGSP")),
+        (tier_b[1], "FOOD", fred_map.get("CPIUFDSL")),
+        (tier_b[2], "EXPINF1YR", fred_map.get("EXPINF1YR")),
+        (tier_b[3], "MICH", fred_map.get("MICH")),
+        (tier_b[4], "T5YIE", fred_map.get("T5YIE")),
+        (tier_b[5], "RENT", fred_map.get("CUSR0000SEHA")),
+        (tier_b[6], "OER", fred_map.get("CUSR0000SEHC")),
+        (tier_b[7], "COMMODITY", fred_map.get("PALLFNFINDEXM")),
+        (tier_b[8], "COMMODITY", fred_map.get("TSIFRGHT")),
+    ]
+    for it, ikey, f_obj in cpi_key_map:
+        sid = it.get("series_id")
+        annotate_live_indicator(
+            it, "CPI_YOY", ikey, cpi_target_ctx,
+            fred_item=f_obj, cal_event=cpi_cal_matches.get(ikey),
+            historical_contribution=cpi_contrib_map.get(sid),
+        )
 
     sa, valid_a, wait_a = _avg_valid_score(tier_a)
     sb, valid_b, wait_b = _avg_valid_score(tier_b)
@@ -3049,6 +3353,7 @@ async def get_cpi_predictor(
     ) if active_w > 0 else 0.0
 
     all_14 = tier_a + tier_b
+    cpi_ref_summary = summarize_period_completeness(all_14, cpi_target_ctx)
     valid_items = [i for i in all_14 if i["included_in_score"] and i["score"] is not None]
     waiting_count = len(all_14) - len(valid_items)
     hot_cnt = sum(1 for i in valid_items if i["score"] >= 12)
@@ -3057,9 +3362,67 @@ async def get_cpi_predictor(
 
     # Baseline from latest official Headline CPI YoY (CPIAUCSL) — NO silent 2.7% fallback!
     cpi_series = fred_map.get("CPIAUCSL")
+    core_cpi_series = fred_map.get("CPILFESL")
     base_cpi: Optional[float] = None
     if cpi_series and cpi_series.get("status") == "ok" and cpi_series.get("actual") is not None:
         base_cpi = float(cpi_series["actual"])
+    base_core_cpi: Optional[float] = None
+    if core_cpi_series and core_cpi_series.get("status") == "ok" and core_cpi_series.get("actual") is not None:
+        base_core_cpi = float(core_cpi_series["actual"])
+
+    # Compute CPI Base Effect for both Headline YoY and Core YoY
+    headline_base_effect = compute_cpi_base_effect(
+        cpi_mom_hist, cpi_target_ctx["reference_period"], latest_yoy_pct=base_cpi, label="Headline CPI YoY"
+    )
+    core_base_effect = compute_cpi_base_effect(
+        core_cpi_mom_hist, cpi_target_ctx["reference_period"], latest_yoy_pct=base_core_cpi, label="Core CPI YoY"
+    )
+    latest_hl_mom = cpi_mom_hist[-1]["value"] if cpi_mom_hist else None
+    latest_hl_mom_period = cpi_mom_hist[-1]["reference_period"] if cpi_mom_hist else "-"
+    latest_core_mom = core_cpi_mom_hist[-1]["value"] if core_cpi_mom_hist else None
+    latest_core_mom_period = core_cpi_mom_hist[-1]["reference_period"] if core_cpi_mom_hist else "-"
+
+    cpi_models = {
+        "target_reference_period": cpi_target_ctx["reference_period"],
+        "target_release_date": cpi_target_ctx["release_date"],
+        "lookback_candidates_months": LOOKBACK_CANDIDATES_MONTHS,
+        "headline_mom": {
+            "model_id": "CPI_MOM",
+            "title": "Headline CPI MoM (SA)",
+            "basis": "Perubahan indeks CPI-U seasonally adjusted bulan referensi vs bulan sebelumnya.",
+            "latest_official_pct": round(latest_hl_mom, 2) if latest_hl_mom is not None else None,
+            "latest_period": latest_hl_mom_period,
+            "recent_3m_avg_pct": headline_base_effect.get("recent_3m_avg_mom_pct"),
+            "key_drivers": ["Gasoline & WTI Crude Oil (rata-rata bulan referensi)", "Natural Gas", "PPI & Import Prices", "ISM Prices Paid"],
+        },
+        "headline_yoy": {
+            "model_id": "CPI_YOY",
+            "title": "Headline CPI YoY",
+            "basis": "Perubahan indeks CPI-U terhadap bulan yang sama tahun sebelumnya + analisis Base Effect (t-12).",
+            "latest_official_pct": round(base_cpi, 2) if base_cpi is not None else None,
+            "latest_period": str(cpi_series.get("date", "-"))[:7] if cpi_series else "-",
+            "base_effect": headline_base_effect,
+            "key_drivers": ["Base Effect MoM t-12", "Shelter/Rent/OER", "Energi & Pangan", "Ekspektasi Inflasi"],
+        },
+        "core_mom": {
+            "model_id": "CORE_CPI_MOM",
+            "title": "Core CPI MoM (SA)",
+            "basis": "Perubahan indeks Core CPI (ex food & energy) seasonally adjusted vs bulan sebelumnya.",
+            "latest_official_pct": round(latest_core_mom, 2) if latest_core_mom is not None else None,
+            "latest_period": latest_core_mom_period,
+            "recent_3m_avg_pct": core_base_effect.get("recent_3m_avg_mom_pct"),
+            "key_drivers": ["Core PPI", "ISM Services Prices Paid", "Average Hourly Earnings & ECI", "Shelter & OER"],
+        },
+        "core_yoy": {
+            "model_id": "CORE_CPI_YOY",
+            "title": "Core CPI YoY",
+            "basis": "Perubahan indeks Core CPI terhadap bulan yang sama tahun sebelumnya + analisis Base Effect Core (t-12).",
+            "latest_official_pct": round(base_core_cpi, 2) if base_core_cpi is not None else None,
+            "latest_period": str(core_cpi_series.get("date", "-"))[:7] if core_cpi_series else "-",
+            "base_effect": core_base_effect,
+            "key_drivers": ["Base Effect Core MoM t-12", "Rent & OER (lag struktural)", "Upah (AHE & ECI)", "Core PPI"],
+        },
+    }
 
     data_incomplete = (base_cpi is None) or (len(valid_items) < 3)
     buckets: List[Dict[str, Any]] = []
@@ -3116,7 +3479,7 @@ async def get_cpi_predictor(
         ]
         most_likely = max(buckets, key=lambda b: b["probability_pct"])
         summary_text = (
-            f"Estimasi model memakai {len(valid_items)}/14 data resmi valid ({waiting_count} menunggu rilis). "
+            f"Estimasi model memakai {len(valid_items)}/{len(all_14)} data resmi valid ({waiting_count} menunggu rilis) untuk periode referensi {cpi_target_ctx['reference_period']}. "
             f"Skor tekanan inflasi {cpi_composite:+.1f} + CPI terakhir ({base_cpi:.2f}% YoY) → kisaran {confidence_band} (titik tengah ~{est_cpi:.2f}%). "
             f"Zona kecenderungan tertinggi: {most_likely['label']} ({most_likely['probability_pct']}%) → {most_likely['xauusd_impact']}."
         )
@@ -3129,14 +3492,17 @@ async def get_cpi_predictor(
     elapsed_ms = round((time.perf_counter() - started) * 1000)
     payload = {
         "meta": {
-            "total_indicators": 14,
+            "total_indicators": len(all_14),
             "valid_released_count": len(valid_items),
             "waiting_release_count": waiting_count,
             "elapsed_ms": elapsed_ms,
             "latest_official_cpi_yoy": round(base_cpi, 2) if base_cpi is not None else None,
+            "latest_official_core_cpi_yoy": round(base_core_cpi, 2) if base_core_cpi is not None else None,
             "fcs_status": calendar_data.get("fcs_status", "unconfigured"),
             "refresh_forced": effective_refresh,
         },
+        "reference_period_engine": cpi_ref_summary,
+        "cpi_models": cpi_models,
         "estimate": {
             "data_incomplete": data_incomplete,
             "cpi_composite_score": cpi_composite,
@@ -3217,6 +3583,33 @@ async def get_fomc_gdp_predictor(
         _build_strict_indicator_item(5, "gdp", "UoM Consumer Sentiment", "Kepercayaan & ekspektasi belanja rumah tangga AS", fred_map.get("UMCSENT"), _match_calendar_event(cal_events, ["uom consumer sentiment", "michigan consumer sentiment"]), "FRED Resmi (UMCSENT)", False, False, "Sentimen Kuat", "Sentimen Lemah"),
     ]
 
+    fomc_target_ctx = resolve_target_context("FOMC_RATE", cal_event=_match_calendar_event(cal_events, ["federal funds rate", "fomc statement"]))
+    gdp_target_ctx = resolve_target_context("GDP_QOQ", cal_event=_match_calendar_event(cal_events, ["advance gdp", "prelim gdp", "final gdp", "gdp q/q"]))
+    fomc_contrib_map = _get_cached_contribution_map("DFF_RATE")
+    gdp_contrib_map = _get_cached_contribution_map("GDPC1_QOQ")
+
+    for it, ikey, f_obj, c_ev in [
+        (fomc_items[0], "CORE_PCE_TREND", fred_map.get("PCEPILFE"), _match_calendar_event(cal_events, ["core pce"])),
+        (fomc_items[1], "DGS2", fred_map.get("DGS2"), None),
+        (fomc_items[2], "DGS2", fred_map.get("DFF"), _match_calendar_event(cal_events, ["federal funds rate", "fomc"])),
+        (fomc_items[3], "DFII10", fred_map.get("DFII10"), None),
+        (fomc_items[4], "UNRATE_TREND", fred_map.get("UNRATE"), _match_calendar_event(cal_events, ["unemployment rate"])),
+        (fomc_items[5], "T5YIE_F", fred_map.get("T10Y2Y"), None),
+    ]:
+        annotate_live_indicator(it, "FOMC_RATE", ikey, fomc_target_ctx, fred_item=f_obj, cal_event=c_ev, historical_contribution=fomc_contrib_map.get(it.get("series_id")))
+
+    for it, ikey, f_obj, c_ev in [
+        (gdp_items[0], "HIST_GDP", fred_map.get("GDPC1"), _match_calendar_event(cal_events, ["gdp"])),
+        (gdp_items[1], "RETAIL_Q", fred_map.get("RSAFS"), _match_calendar_event(cal_events, ["retail sales"])),
+        (gdp_items[2], "INDPRO_Q", fred_map.get("INDPRO"), _match_calendar_event(cal_events, ["industrial production"])),
+        (gdp_items[3], "DGORDER_Q", fred_map.get("DGORDER"), _match_calendar_event(cal_events, ["durable goods"])),
+        (gdp_items[4], "RETAIL_Q", fred_map.get("UMCSENT"), _match_calendar_event(cal_events, ["uom consumer sentiment", "michigan consumer sentiment"])),
+    ]:
+        annotate_live_indicator(it, "GDP_QOQ", ikey, gdp_target_ctx, fred_item=f_obj, cal_event=c_ev, historical_contribution=gdp_contrib_map.get(it.get("series_id")))
+
+    fomc_ref_summary = summarize_period_completeness(fomc_items, fomc_target_ctx)
+    gdp_ref_summary = summarize_period_completeness(gdp_items, gdp_target_ctx)
+
     fomc_score, fomc_valid, _ = _avg_valid_score(fomc_items)
     gdp_score, gdp_valid, _ = _avg_valid_score(gdp_items)
     f_sc = fomc_score if fomc_score is not None else 0.0
@@ -3281,6 +3674,7 @@ async def get_fomc_gdp_predictor(
             "us2y_yield": f"{dgs2_val:.2f}%" if dgs2_val is not None else "N/A",
             "most_likely": fomc_top,
             "buckets": fomc_buckets,
+            "reference_period_engine": fomc_ref_summary,
             "items": fomc_items,
         },
         "gdp": {
@@ -3290,6 +3684,7 @@ async def get_fomc_gdp_predictor(
             "latest_official_gdp_pct": round(base_gdp, 2) if base_gdp is not None else None,
             "most_likely": gdp_top,
             "buckets": gdp_buckets,
+            "reference_period_engine": gdp_ref_summary,
             "items": gdp_items,
         },
     }
@@ -3332,27 +3727,36 @@ _HIST_BOOTSTRAP_LOCK = asyncio.Lock()
 _MARKET_BOOTSTRAP_LOCK = asyncio.Lock()
 
 
-async def _ensure_historical_bootstrapped(db: Any) -> None:
+async def _ensure_historical_bootstrapped(db: Any, target_metric: Optional[str] = None) -> None:
     """
     Fast parallel auto-bootstrap for ephemeral serverless environments (e.g. Vercel /tmp SQLite):
-    If `economic_events` has < 12 rows and FRED_API_KEY is configured, automatically pulls
-    4 years of real official FRED target events + supporting indicators concurrently (~2-3s).
+    If `economic_events` has < 12 rows (or requested `target_metric` is not yet populated) and
+    FRED_API_KEY is configured, automatically pulls 6 years of real official FRED target events
+    + supporting indicators concurrently so 1..60 month lookback backtests have real data.
     """
-    row = db.query_one("SELECT COUNT(*) AS c FROM economic_events")
-    if row and int(row.get("c") or 0) >= 12:
+    def _needs_sync() -> bool:
+        row = db.query_one("SELECT COUNT(*) AS c FROM economic_events")
+        if not row or int(row.get("c") or 0) < 12:
+            return True
+        if target_metric:
+            m_row = db.query_one("SELECT COUNT(*) AS c FROM economic_events WHERE target_metric = ?", (target_metric,))
+            if not m_row or int(m_row.get("c") or 0) < 12:
+                return True
+        return False
+
+    if not _needs_sync():
         return
     api_key = os.getenv("FRED_API_KEY", "").strip()
     if not api_key:
         return
     async with _HIST_BOOTSTRAP_LOCK:
-        row2 = db.query_one("SELECT COUNT(*) AS c FROM economic_events")
-        if row2 and int(row2.get("c") or 0) >= 12:
+        if not _needs_sync():
             return
         try:
-            start_4y = (datetime.now(timezone.utc) - timedelta(days=1460)).strftime("%Y-%m-%d")
+            start_6y = (datetime.now(timezone.utc) - timedelta(days=2190)).strftime("%Y-%m-%d")
             await asyncio.gather(
-                ingest_fred_target_events(db, api_key, observation_start=start_4y, include_vintages=False),
-                ingest_fred_supporting_indicators(db, api_key, observation_start=start_4y, include_vintages=False),
+                ingest_fred_target_events(db, api_key, observation_start=start_6y, include_vintages=False),
+                ingest_fred_supporting_indicators(db, api_key, observation_start=start_6y, include_vintages=False),
             )
         except Exception:
             pass
@@ -3666,6 +4070,34 @@ async def market_reaction_sync_endpoint(
     }
 
 
+# =====================================================================
+# ECONOMIC REFERENCE PERIOD ENGINE — RULES & A/B/C/D BACKTEST ENDPOINTS
+# =====================================================================
+@app.get("/api/reference-period/rules")
+@app.get("/reference-period/rules")
+async def reference_period_rules_endpoint() -> Dict[str, Any]:
+    rules = list_rules_catalog()
+    return {
+        "status": "ok",
+        "total_events": len(rules),
+        "relevance_statuses": RELEVANCE_STATUSES,
+        "status_descriptions": RELEVANCE_STATUS_DESCRIPTIONS,
+        "lookback_candidates_months": LOOKBACK_CANDIDATES_MONTHS,
+        "events": rules,
+    }
+
+
+@app.get("/api/reference-period/compare")
+@app.get("/reference-period/compare")
+async def reference_period_compare_endpoint(
+    target_metric: str = Query(default="PAYEMS_MOM"),
+    min_train: int = Query(default=18, ge=8, le=60),
+) -> Dict[str, Any]:
+    db = get_historical_db()
+    await _ensure_historical_bootstrapped(db, target_metric=target_metric)
+    return run_reference_period_comparison(db, target_metric=target_metric, min_train=min_train)
+
+
 @app.post("/api/index.py")
 @app.post("/api/index")
 @app.post("/api")
@@ -3757,6 +4189,10 @@ async def vercel_rewrite_dispatch(
         return await market_reaction_study_endpoint(target_metric=target_metric, surprise_delta=surprise_delta)
     if clean_route == "market-reaction/sync":
         return await market_reaction_sync_endpoint(token=effective_token)
+    if clean_route == "reference-period/rules":
+        return await reference_period_rules_endpoint()
+    if clean_route == "reference-period/compare":
+        return await reference_period_compare_endpoint(target_metric=target_metric, min_train=min_train)
     return await get_macro_data(response=response, refresh=effective_refresh_flag, token=effective_token)
 
 
