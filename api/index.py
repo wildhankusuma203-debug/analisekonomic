@@ -21,6 +21,7 @@ WIB_TZ = timezone(timedelta(hours=7))
 
 FAIRECONOMY_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 FAIRECONOMY_XML_URL = "https://nfs.faireconomy.media/ff_calendar_thisweek.xml"
+FCS_CALENDAR_URL = "https://fcsapi.com/api-v3/forex/economy_cal"
 FRED_BASE_URL = "https://api.stlouisfed.org/fred/series/observations"
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 
@@ -563,12 +564,29 @@ def signal_from_score(score: float) -> Dict[str, str]:
 
 _FRED_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _CALENDAR_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
+_FCS_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
 _MARKET_CACHE: Optional[Tuple[float, Dict[str, Any]]] = None
 _LAST_FORCE_REFRESH: Dict[str, float] = {}
+_LAST_FCS_FORCE_REFRESH: float = 0.0
 
 CALENDAR_CACHE_TTL_SECONDS = 60.0
+FCS_CACHE_TTL_SECONDS = 3600.0         # 60 menit in-memory cache (hemat kuota 500 kredit/bulan)
+FCS_REFRESH_COOLDOWN_SECONDS = 900.0   # Cooldown minimal 15 menit untuk force-refresh FCS API
 MARKET_CACHE_TTL_SECONDS = 45.0
 REFRESH_COOLDOWN_SECONDS = 30.0
+
+
+def _build_cache_headers(refresh: bool) -> Dict[str, str]:
+    """Return strict no-store headers on refresh=true (bypassing Vercel Edge CDN too)."""
+    if refresh:
+        return {
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+            "CDN-Cache-Control": "no-store",
+            "Vercel-CDN-Cache-Control": "no-store",
+        }
+    return {
+        "Cache-Control": "s-maxage=60, stale-while-revalidate=60",
+    }
 
 
 def _fred_ttl_for_frequency(freq: str) -> float:
@@ -901,37 +919,489 @@ def _parse_xml_calendar(xml_text: str) -> List[Dict[str, Any]]:
     return events
 
 
+def _fcs_date_to_iso(raw_date: Any) -> str:
+    s = str(raw_date or "").strip()
+    if not s:
+        return ""
+    if "T" in s:
+        return s.replace("Z", "+00:00")
+    if len(s) == 10 and s[4] == "-" and s[7] == "-":
+        return f"{s}T13:30:00+00:00"
+    if " " in s:
+        parts = s.split(" ", 1)
+        if len(parts[0]) == 10:
+            t_part = parts[1].strip()
+            if len(t_part) == 5:
+                t_part = f"{t_part}:00"
+            return f"{parts[0]}T{t_part}+00:00"
+    return s
+
+
+def _map_fcs_importance(raw_imp: Any) -> str:
+    s = str(raw_imp or "").strip().lower()
+    if s in ("2", "3", "high", "h"):
+        return "High"
+    if s in ("1", "medium", "med", "m"):
+        return "Medium"
+    return "Low"
+
+
+def _format_fcs_value(raw_val: Any, unit: Any = "", scale: Any = "", title: str = "") -> str:
+    """
+    Format FCS API v3 value cleanly using its `unit` and `scale` metadata so
+    `_build_strict_indicator_item` and `parse_calendar_number` parse it accurately.
+    """
+    if raw_val is None:
+        return ""
+    s = str(raw_val).strip()
+    if not s or s.lower() in ("-", "n/a", "none", "null"):
+        return ""
+
+    # Already carries explicit suffix (%, K, M, B, T)
+    if s.endswith("%"):
+        return s
+    if s[-1:].upper() in ("K", "M", "B", "T") and parse_calendar_number(s) is not None:
+        return s[:-1] + s[-1].upper()
+
+    num = parse_calendar_number(s)
+    if num is None:
+        return s
+
+    unit_l = str(unit or "").strip().lower()
+    scale_l = str(scale or "").strip().lower()
+    title_l = (title or "").lower()
+
+    suffix = ""
+    if "%" in unit_l or "percent" in unit_l:
+        suffix = "%"
+    elif scale_l in ("b", "billion", "billions") or unit_l in ("b", "billion", "billions"):
+        suffix = "B"
+    elif scale_l in ("m", "million", "millions") or unit_l in ("m", "million", "millions"):
+        suffix = "M"
+    elif scale_l in ("k", "thousand", "thousands") or unit_l in ("k", "thousand", "thousands"):
+        if abs(num) >= 10000:
+            num = num / 1000.0
+        suffix = "K"
+    else:
+        # Fallback inference when FCS omits unit/scale on major USD releases
+        is_pct_title = any(
+            k in title_l
+            for k in ("mom", "yoy", "qoq", "m/m", "y/y", "q/q", "unemployment rate", "federal funds rate", "interest rate", "average hourly earnings")
+        )
+        is_k_title = (
+            any(k in title_l for k in ("adp", "non-farm", "nonfarm", "non farm", "payroll", "jobless claims", "unemployment claims", "continuing claims", "challenger"))
+            and not is_pct_title
+        )
+        if is_pct_title:
+            suffix = "%"
+        elif is_k_title:
+            if abs(num) >= 10000:
+                num = num / 1000.0
+            suffix = "K"
+
+    rounded = round(num, 2)
+    if abs(rounded - round(rounded)) < 1e-6 and suffix in ("K", ""):
+        if suffix == "K":
+            return f"{int(round(rounded))}K"
+        # Preserve clean decimal for index/pts if original had decimal, otherwise int
+        return f"{int(round(rounded))}" if "." not in s else f"{rounded:g}"
+    return f"{rounded:g}{suffix}"
+
+
+def _deduplicate_fcs_events(raw_items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Deduplicate FCS API v3 calendar rows per `(date_yyyy_mm_dd, normalized_title)`.
+    FCS v3 frequently returns 2 rows for the same event (one with actual="" and one with actual).
+    Always prioritize the row with non-empty, parseable `actual` and merge missing forecast/previous.
+    """
+    deduped: Dict[Tuple[str, str], Tuple[int, Dict[str, Any]]] = {}
+
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        country = str(item.get("country", "") or "").strip().upper()
+        currency = str(item.get("currency", "") or "").strip().upper()
+        if currency and currency != "USD":
+            continue
+        if not currency and country and country not in ("US", "USA", "UNITED STATES", "USD"):
+            continue
+
+        title = str(item.get("title") or item.get("indicator") or "").strip()
+        if not title:
+            continue
+
+        iso_date = _fcs_date_to_iso(item.get("date"))
+        date_key = iso_date[:10] if len(iso_date) >= 10 else ""
+        norm_title = re.sub(r"\s+", " ", title.lower()).strip()
+        key = (date_key, norm_title)
+
+        unit = item.get("unit", "")
+        scale = item.get("scale", "")
+        actual_fmt = _format_fcs_value(item.get("actual"), unit, scale, title)
+        forecast_fmt = _format_fcs_value(item.get("forecast"), unit, scale, title)
+        previous_fmt = _format_fcs_value(item.get("previous"), unit, scale, title)
+
+        has_actual = bool(actual_fmt and parse_calendar_number(actual_fmt) is not None)
+        has_forecast = bool(forecast_fmt and parse_calendar_number(forecast_fmt) is not None)
+        has_previous = bool(previous_fmt and parse_calendar_number(previous_fmt) is not None)
+        priority = (100 if has_actual else 0) + (10 if has_forecast else 0) + (5 if has_previous else 0)
+
+        normalized_ev = {
+            "title": title,
+            "country": "USD",
+            "date": iso_date,
+            "impact": _map_fcs_importance(item.get("importance")),
+            "actual": actual_fmt,
+            "forecast": forecast_fmt,
+            "previous": previous_fmt,
+            "source": "FCS",
+        }
+
+        existing = deduped.get(key)
+        if existing is None:
+            deduped[key] = (priority, normalized_ev)
+        else:
+            prev_prio, prev_ev = existing
+            if priority > prev_prio:
+                # Keep missing forecast/previous from the lower-priority duplicate if absent
+                if not normalized_ev["forecast"] and prev_ev["forecast"]:
+                    normalized_ev["forecast"] = prev_ev["forecast"]
+                if not normalized_ev["previous"] and prev_ev["previous"]:
+                    normalized_ev["previous"] = prev_ev["previous"]
+                deduped[key] = (priority, normalized_ev)
+            else:
+                if not prev_ev["forecast"] and normalized_ev["forecast"]:
+                    prev_ev["forecast"] = normalized_ev["forecast"]
+                if not prev_ev["previous"] and normalized_ev["previous"]:
+                    prev_ev["previous"] = normalized_ev["previous"]
+
+    return [pair[1] for pair in deduped.values()]
+
+
+def _canonical_calendar_key(title: str) -> str:
+    """
+    Map FairEconomy and FCS API v3 titles to a shared canonical event ID so actuals merge
+    reliably without confusing ISM PMI vs ISM Employment vs ISM Prices.
+    """
+    t = re.sub(r"\s+", " ", (title or "").strip().lower())
+    if "adp" in t and any(k in t for k in ("employment", "non-farm", "nonfarm", "non farm", "payroll")):
+        return "adp_employment"
+    if "ism" in t and "manufacturing" in t:
+        if "employment" in t:
+            return "ism_mfg_employment"
+        if "price" in t:
+            return "ism_mfg_prices"
+        if "new order" in t:
+            return "ism_mfg_new_orders"
+        if "pmi" in t:
+            return "ism_mfg_pmi"
+    if "ism" in t and ("services" in t or "non-manufacturing" in t):
+        if "employment" in t:
+            return "ism_srv_employment"
+        if "price" in t:
+            return "ism_srv_prices"
+        if "new order" in t:
+            return "ism_srv_new_orders"
+        if "business activity" in t:
+            return "ism_srv_activity"
+        if "pmi" in t:
+            return "ism_srv_pmi"
+    if any(k in t for k in ("non-farm", "nonfarm", "non farm")) and any(k in t for k in ("payroll", "employment change")) and "adp" not in t and "private" not in t and "productivity" not in t:
+        return "nfp_headline"
+    if "unemployment rate" in t:
+        return "unemployment_rate"
+    if "average hourly earnings" in t:
+        return "ahe_yoy" if ("y/y" in t or "yoy" in t) else "ahe_mom"
+    if ("initial jobless claims" in t or "unemployment claims" in t) and "continuing" not in t and "4-week" not in t:
+        return "initial_claims"
+    if "continuing" in t and "claims" in t:
+        return "continuing_claims"
+    if "jolts" in t and "job openings" in t:
+        return "jolts_openings"
+    if "challenger" in t and "job cuts" in t:
+        return "challenger_cuts"
+    if ("cb consumer confidence" in t or "conference board consumer confidence" in t):
+        return "cb_confidence"
+    if ("michigan" in t or "uom" in t) and "sentiment" in t:
+        return "uom_sentiment"
+    if ("michigan" in t or "uom" in t) and "inflation expectations" in t and "5-year" not in t and "5y" not in t:
+        return "uom_inflation"
+    if "nfib" in t:
+        return "nfib_optimism"
+    if "core cpi" in t:
+        return "core_cpi_yoy" if ("y/y" in t or "yoy" in t) else "core_cpi_mom"
+    if "cpi" in t and "core" not in t and ("m/m" in t or "mom" in t or "y/y" in t or "yoy" in t):
+        return "cpi_yoy" if ("y/y" in t or "yoy" in t) else "cpi_mom"
+    if "core pce" in t:
+        return "core_pce_yoy" if ("y/y" in t or "yoy" in t) else "core_pce_mom"
+    if "pce" in t and "core" not in t and ("m/m" in t or "mom" in t or "y/y" in t or "yoy" in t):
+        return "pce_yoy" if ("y/y" in t or "yoy" in t) else "pce_mom"
+    if "core ppi" in t:
+        return "core_ppi_yoy" if ("y/y" in t or "yoy" in t) else "core_ppi_mom"
+    if "ppi" in t and "core" not in t and ("m/m" in t or "mom" in t or "y/y" in t or "yoy" in t):
+        return "ppi_yoy" if ("y/y" in t or "yoy" in t) else "ppi_mom"
+    if "import price" in t and ("m/m" in t or "mom" in t or "y/y" in t or "yoy" in t):
+        return "import_prices_yoy" if ("y/y" in t or "yoy" in t) else "import_prices_mom"
+    if "federal funds rate" in t or "fed interest rate decision" in t or "fomc interest rate" in t:
+        return "fomc_rate"
+    if "gdp" in t and any(k in t for k in ("q/q", "qoq", "growth rate")) and "price" not in t and "deflator" not in t and "atlanta" not in t:
+        return "gdp_qoq"
+    return "raw:" + re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+_IMPORTANT_FCS_KEYS = {
+    "adp_employment",
+    "ism_mfg_employment",
+    "ism_mfg_prices",
+    "ism_mfg_pmi",
+    "ism_srv_employment",
+    "ism_srv_prices",
+    "ism_srv_pmi",
+    "nfp_headline",
+    "unemployment_rate",
+    "ahe_mom",
+    "ahe_yoy",
+    "initial_claims",
+    "continuing_claims",
+    "jolts_openings",
+    "challenger_cuts",
+    "cb_confidence",
+    "uom_sentiment",
+    "uom_inflation",
+    "nfib_optimism",
+    "core_cpi_mom",
+    "core_cpi_yoy",
+    "cpi_mom",
+    "cpi_yoy",
+    "core_pce_mom",
+    "core_pce_yoy",
+    "pce_mom",
+    "pce_yoy",
+    "core_ppi_mom",
+    "ppi_mom",
+    "import_prices_mom",
+    "fomc_rate",
+    "gdp_qoq",
+}
+
+
+def _harmonize_value_scale(actual_str: str, reference_str: str) -> str:
+    """
+    Ensure injected FCS actual uses the same unit suffix as FairEconomy forecast/previous
+    (e.g., if FairEconomy forecast is '150K' and FCS actual is '146', return '146K').
+    """
+    if not actual_str or not reference_str:
+        return actual_str
+    a = actual_str.strip()
+    r = reference_str.strip()
+    if not a or not r:
+        return a
+    if a.endswith("%") or a[-1:].upper() in ("K", "M", "B", "T"):
+        return a
+    if r.endswith("%"):
+        return f"{a}%"
+    if r[-1:].upper() in ("K", "M", "B", "T"):
+        return f"{a}{r[-1].upper()}"
+    return a
+
+
+def _dates_within_window(date_a: str, date_b: str, max_days: int = 1) -> bool:
+    if not date_a or not date_b:
+        return True
+    try:
+        da = datetime.strptime(date_a[:10], "%Y-%m-%d").date()
+        db = datetime.strptime(date_b[:10], "%Y-%m-%d").date()
+        return abs((da - db).days) <= max_days
+    except ValueError:
+        return True
+
+
+def _merge_fcs_into_faireconomy(
+    fe_events: List[Dict[str, Any]],
+    fcs_events: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """
+    Merge deduplicated FCS API v3 USD events into FairEconomy raw events:
+    1. Inject actual (and missing forecast/previous) into matching FairEconomy USD rows.
+    2. Append key macro events from FCS missing in FairEconomy (e.g., ISM Employment/Prices, ADP, NFP).
+    """
+    merged: List[Dict[str, Any]] = [dict(ev) for ev in fe_events]
+    if not fcs_events:
+        return merged
+
+    fe_usd_indices: List[Tuple[int, str, str]] = []
+    for idx, ev in enumerate(merged):
+        if str(ev.get("country", "")).upper() != "USD":
+            continue
+        ckey = _canonical_calendar_key(str(ev.get("title", "")))
+        fe_date = str(ev.get("date", ""))[:10]
+        fe_usd_indices.append((idx, ckey, fe_date))
+
+    for fcs_ev in fcs_events:
+        fcs_ckey = _canonical_calendar_key(fcs_ev["title"])
+        fcs_date = str(fcs_ev.get("date", ""))[:10]
+        matched_idx: Optional[int] = None
+
+        for idx, fe_ckey, fe_date in fe_usd_indices:
+            if fe_ckey == fcs_ckey and _dates_within_window(fe_date, fcs_date, max_days=1):
+                matched_idx = idx
+                break
+
+        if matched_idx is not None:
+            target = merged[matched_idx]
+            cur_actual = str(target.get("actual", "") or "").strip()
+            if (not cur_actual or cur_actual == "-") and fcs_ev.get("actual"):
+                ref_sample = str(target.get("forecast") or target.get("previous") or "").strip()
+                target["actual"] = _harmonize_value_scale(fcs_ev["actual"], ref_sample)
+            if not str(target.get("forecast", "") or "").strip() and fcs_ev.get("forecast"):
+                target["forecast"] = fcs_ev["forecast"]
+            if not str(target.get("previous", "") or "").strip() and fcs_ev.get("previous"):
+                target["previous"] = fcs_ev["previous"]
+        else:
+            if fcs_ckey in _IMPORTANT_FCS_KEYS or fcs_ev.get("impact") == "High":
+                new_idx = len(merged)
+                merged.append({
+                    "title": fcs_ev["title"],
+                    "country": "USD",
+                    "date": fcs_ev["date"],
+                    "impact": fcs_ev["impact"],
+                    "actual": fcs_ev.get("actual", ""),
+                    "forecast": fcs_ev.get("forecast", ""),
+                    "previous": fcs_ev.get("previous", ""),
+                })
+                fe_usd_indices.append((new_idx, fcs_ckey, fcs_date))
+
+    return merged
+
+
+async def fetch_fcs_usd_actuals(
+    client: httpx.AsyncClient,
+    api_key: str,
+    refresh: bool = False,
+) -> Dict[str, Any]:
+    """
+    Fetch recent USD economic calendar actuals from FCS API v3 (NOT v4).
+    - Uses quota-friendly date window: (today - 6 days) to (today + 2 days).
+    - In-memory cache TTL = 60 minutes (FCS_CACHE_TTL_SECONDS = 3600).
+    - Force-refresh cooldown = 15 minutes (FCS_REFRESH_COOLDOWN_SECONDS = 900)
+      so repeated Refresh clicks never burn the 500 credits/month free quota.
+    """
+    global _FCS_CACHE, _LAST_FCS_FORCE_REFRESH
+
+    key = (api_key or "").strip()
+    if not key:
+        return {"status": "unconfigured", "events": [], "actuals_count": 0}
+
+    now_ts = time.time()
+    cache_fresh = bool(_FCS_CACHE and (now_ts - _FCS_CACHE[0]) < FCS_CACHE_TTL_SECONDS)
+    can_bypass_fcs = refresh and ((now_ts - _LAST_FCS_FORCE_REFRESH) >= FCS_REFRESH_COOLDOWN_SECONDS)
+
+    if cache_fresh and not can_bypass_fcs:
+        cached = _FCS_CACHE[1]
+        return {**cached, "status": "cached"}
+
+    # Even if cache expired slightly or cooldown blocks force-refresh, never allow rapid back-to-back calls
+    if refresh and _FCS_CACHE and not can_bypass_fcs:
+        cached = _FCS_CACHE[1]
+        return {**cached, "status": "cached"}
+
+    today_utc = datetime.now(timezone.utc).date()
+    from_date = (today_utc - timedelta(days=6)).strftime("%Y-%m-%d")
+    to_date = (today_utc + timedelta(days=2)).strftime("%Y-%m-%d")
+
+    params = {
+        "symbol": "USD",
+        "from": from_date,
+        "to": to_date,
+        "access_key": key,
+    }
+
+    try:
+        resp = await client.get(
+            FCS_CALENDAR_URL,
+            params=params,
+            headers={"User-Agent": "MacroPulse/4.1 (FastAPI Serverless)"},
+            timeout=8.0,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+
+        raw_list = payload.get("response")
+        if not isinstance(raw_list, list):
+            if _FCS_CACHE:
+                return {**_FCS_CACHE[1], "status": "cached"}
+            return {"status": "error", "events": [], "actuals_count": 0}
+
+        deduped = _deduplicate_fcs_events(raw_list)
+        actuals_cnt = sum(1 for e in deduped if e.get("actual"))
+
+        result = {
+            "status": "ok",
+            "events": deduped,
+            "actuals_count": actuals_cnt,
+            "window": f"{from_date}..{to_date}",
+        }
+        now_done = time.time()
+        _FCS_CACHE = (now_done, result)
+        if refresh:
+            _LAST_FCS_FORCE_REFRESH = now_done
+        return result
+    except Exception:
+        if _FCS_CACHE:
+            return {**_FCS_CACHE[1], "status": "cached"}
+        return {"status": "error", "events": [], "actuals_count": 0}
+
+
 async def fetch_faireconomy_usd(
     client: httpx.AsyncClient,
     refresh: bool = False,
 ) -> Dict[str, Any]:
     global _CALENDAR_CACHE
     now_ts = time.time()
+    fcs_api_key = os.getenv("FCS_API_KEY", "").strip()
+
     if not refresh and _CALENDAR_CACHE and (now_ts - _CALENDAR_CACHE[0]) < CALENDAR_CACHE_TTL_SECONDS:
-        return _CALENDAR_CACHE[1]
+        cached_cal = _CALENDAR_CACHE[1]
+        if cached_cal.get("fcs_status") == "ok":
+            return {**cached_cal, "fcs_status": "cached"}
+        return cached_cal
 
     try:
         headers = {"User-Agent": "MacroPulse/4.1 (FastAPI Serverless)"}
-        raw_events: Optional[List[Dict[str, Any]]] = None
-        last_err: Optional[Exception] = None
 
-        try:
-            resp = await client.get(FAIRECONOMY_URL, headers=headers)
-            resp.raise_for_status()
-            raw_events = resp.json()
-        except Exception as json_exc:
-            last_err = json_exc
+        async def _get_faireconomy_raw() -> Tuple[Optional[List[Dict[str, Any]]], Optional[Exception]]:
+            last_err: Optional[Exception] = None
             try:
-                resp_xml = await client.get(FAIRECONOMY_XML_URL, headers=headers)
-                resp_xml.raise_for_status()
-                raw_events = _parse_xml_calendar(resp_xml.text)
-            except Exception as xml_exc:
-                last_err = xml_exc
+                resp = await client.get(FAIRECONOMY_URL, headers=headers)
+                resp.raise_for_status()
+                return resp.json(), None
+            except Exception as json_exc:
+                last_err = json_exc
+                try:
+                    resp_xml = await client.get(FAIRECONOMY_XML_URL, headers=headers)
+                    resp_xml.raise_for_status()
+                    return _parse_xml_calendar(resp_xml.text), None
+                except Exception as xml_exc:
+                    last_err = xml_exc
+            return None, last_err
+
+        (raw_events, last_err), fcs_data = await asyncio.gather(
+            _get_faireconomy_raw(),
+            fetch_fcs_usd_actuals(client, fcs_api_key, refresh=refresh),
+        )
+        fcs_status = fcs_data.get("status", "unconfigured")
+        fcs_events = fcs_data.get("events", [])
 
         if raw_events is None:
-            if _CALENDAR_CACHE:
+            if fcs_events:
+                raw_events = []
+            elif _CALENDAR_CACHE:
                 return _CALENDAR_CACHE[1]
-            raise last_err or RuntimeError("FairEconomy unavailable")
+            else:
+                raise last_err or RuntimeError("FairEconomy unavailable")
+
+        # Merge FCS API v3 actuals & missing high-value USD indicators before computing deltas
+        raw_events = _merge_fcs_into_faireconomy(raw_events, fcs_events)
 
         usd_events: List[Dict[str, Any]] = []
         impact_counts = {"High": 0, "Medium": 0, "Low": 0, "Holiday": 0}
@@ -1081,6 +1551,8 @@ async def fetch_faireconomy_usd(
         cal_payload = {
             "status": "ok",
             "error": None,
+            "fcs_status": fcs_status,
+            "fcs_actuals_count": fcs_data.get("actuals_count", 0),
             "total_usd_events": len(usd_events),
             "impact_counts": impact_counts,
             "cluster_counts": cluster_counts,
@@ -1094,6 +1566,8 @@ async def fetch_faireconomy_usd(
         return {
             "status": "error",
             "error": _safe_error_message(exc),
+            "fcs_status": "error" if fcs_api_key else "unconfigured",
+            "fcs_actuals_count": 0,
             "total_usd_events": 0,
             "impact_counts": {"High": 0, "Medium": 0, "Low": 0, "Holiday": 0},
             "cluster_counts": {},
@@ -1583,6 +2057,8 @@ async def get_macro_data(
             "fred_api_configured": bool(fred_api_key),
             "calendar_status": calendar_data["status"],
             "calendar_total_usd": calendar_data["total_usd_events"],
+            "fcs_status": calendar_data.get("fcs_status", "unconfigured"),
+            "fcs_actuals_count": calendar_data.get("fcs_actuals_count", 0),
             "refresh_forced": effective_refresh,
         },
         "market_quotes": market_quotes,
@@ -1625,14 +2101,9 @@ async def get_macro_data(
         "calendar": calendar_data,
     }
 
-    cache_header = (
-        "no-store, no-cache, must-revalidate"
-        if refresh
-        else "s-maxage=60, stale-while-revalidate=60"
-    )
     return JSONResponse(
         content=payload,
-        headers={"Cache-Control": cache_header},
+        headers=_build_cache_headers(refresh),
     )
 
 
@@ -1927,10 +2398,21 @@ def _normal_cdf(x: float, mu: float, sigma: float) -> float:
 
 
 def _match_calendar_event(events: List[Dict[str, Any]], keywords: List[str]) -> Optional[Dict[str, Any]]:
-    for ev in events:
-        t = ev.get("title", "").lower()
-        if any(k in t for k in keywords):
-            return ev
+    """
+    Match calendar events strictly in keyword priority order so specific sub-indices
+    (e.g., 'ism services employment') always beat broader fallbacks ('ism services pmi').
+    Within the same keyword priority, prefer events that already have a valid released actual.
+    """
+    for k in keywords:
+        kl = k.lower()
+        matches = [ev for ev in events if kl in ev.get("title", "").lower()]
+        if matches:
+            released = [
+                ev for ev in matches
+                if str(ev.get("actual", "-") or "-").strip() != "-"
+                and parse_calendar_number(ev.get("actual")) is not None
+            ]
+            return released[-1] if released else matches[-1]
     return None
 
 
@@ -2167,21 +2649,21 @@ async def get_nfp_predictor(
         _build_strict_indicator_item(
             1, "utama", "ADP Non-Farm Employment Change",
             "Mengukur pertumbuhan pekerjaan sektor swasta",
-            None, _match_calendar_event(cal_events, ["adp non-farm", "adp employment"]),
+            None, _match_calendar_event(cal_events, ["adp non-farm", "adp nonfarm", "adp employment"]),
             "Kalender USD Resmi", calendar_only=True, is_inverse=False,
             signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
         _build_strict_indicator_item(
             2, "utama", "ISM Services Employment Index",
             "Mengukur aktivitas perekrutan sektor jasa",
-            None, _match_calendar_event(cal_events, ["ism services"]),
+            None, _match_calendar_event(cal_events, ["ism services employment", "ism services pmi", "ism services"]),
             "Kalender USD Resmi", calendar_only=True, is_inverse=False,
             signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
         _build_strict_indicator_item(
             3, "utama", "ISM Manufacturing Employment Index",
             "Mengukur aktivitas perekrutan sektor manufaktur",
-            None, _match_calendar_event(cal_events, ["ism manufacturing"]),
+            None, _match_calendar_event(cal_events, ["ism manufacturing employment", "ism manufacturing pmi", "ism manufacturing"]),
             "Kalender USD Resmi", calendar_only=True, is_inverse=False,
             signal_pos_label="Pro-NFP Kuat", signal_neg_label="Pro-NFP Lemah",
         ),
@@ -2381,6 +2863,7 @@ async def get_nfp_predictor(
             "elapsed_ms": elapsed_ms,
             "latest_official_nfp_k": round(latest_nfp_k, 0) if latest_nfp_k is not None else None,
             "baseline_3m_avg_k": round(base_nfp_k, 1) if base_nfp_k is not None else None,
+            "fcs_status": calendar_data.get("fcs_status", "unconfigured"),
             "refresh_forced": effective_refresh,
         },
         "estimate": {
@@ -2417,8 +2900,7 @@ async def get_nfp_predictor(
         },
     }
 
-    cache_header = "no-store, no-cache, must-revalidate" if effective_refresh else "s-maxage=60, stale-while-revalidate=60"
-    return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
+    return JSONResponse(content=payload, headers=_build_cache_headers(refresh))
 
 
 @app.get("/api/cpi-predictor")
@@ -2471,14 +2953,14 @@ async def get_cpi_predictor(
         _build_strict_indicator_item(
             3, "utama", "ISM Manufacturing Prices Paid",
             "Mengukur tekanan harga bahan baku manufaktur",
-            None, _match_calendar_event(cal_events, ["ism manufacturing prices"]),
+            None, _match_calendar_event(cal_events, ["ism manufacturing prices paid", "ism manufacturing prices"]),
             "Kalender USD Resmi", calendar_only=True, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
         _build_strict_indicator_item(
             4, "utama", "ISM Services Prices Paid",
             "Mengukur tekanan harga sektor jasa",
-            None, _match_calendar_event(cal_events, ["ism services prices"]),
+            None, _match_calendar_event(cal_events, ["ism services prices paid", "ism services prices"]),
             "Kalender USD Resmi", calendar_only=True, is_inverse=False,
             signal_pos_label="Inflasi Panas (Hawkish)", signal_neg_label="Disinflasi (Dovish)",
         ),
@@ -2652,6 +3134,7 @@ async def get_cpi_predictor(
             "waiting_release_count": waiting_count,
             "elapsed_ms": elapsed_ms,
             "latest_official_cpi_yoy": round(base_cpi, 2) if base_cpi is not None else None,
+            "fcs_status": calendar_data.get("fcs_status", "unconfigured"),
             "refresh_forced": effective_refresh,
         },
         "estimate": {
@@ -2683,8 +3166,7 @@ async def get_cpi_predictor(
         },
     }
 
-    cache_header = "no-store, no-cache, must-revalidate" if effective_refresh else "s-maxage=60, stale-while-revalidate=60"
-    return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
+    return JSONResponse(content=payload, headers=_build_cache_headers(refresh))
 
 
 @app.get("/api/fomc-gdp-predictor")
@@ -2714,7 +3196,8 @@ async def get_fomc_gdp_predictor(
         cal_task = fetch_faireconomy_usd(client, refresh=effective_refresh)
         results = await asyncio.gather(cal_task, *fred_tasks)
 
-    cal_events = results[0].get("events", [])
+    calendar_data: Dict[str, Any] = results[0]
+    cal_events = calendar_data.get("events", [])
     fred_map: Dict[str, Dict[str, Any]] = {r["series_id"]: r for r in results[1:]}
 
     fomc_items = [
@@ -2731,7 +3214,7 @@ async def get_fomc_gdp_predictor(
         _build_strict_indicator_item(2, "gdp", "Retail Sales (MoM)", "Belanja konsumen (~68% komponen GDP AS)", fred_map.get("RSAFS"), _match_calendar_event(cal_events, ["retail sales"]), "FRED Resmi (RSAFS)", False, False, "Konsumsi Kuat", "Konsumsi Lemah"),
         _build_strict_indicator_item(3, "gdp", "Industrial Production (MoM)", "Output riil sektor manufaktur & industri AS", fred_map.get("INDPRO"), _match_calendar_event(cal_events, ["industrial production"]), "FRED Resmi (INDPRO)", False, False, "Produksi Naik", "Produksi Turun"),
         _build_strict_indicator_item(4, "gdp", "Durable Goods Orders (MoM)", "Belanja modal (Capex) perusahaan AS", fred_map.get("DGORDER"), _match_calendar_event(cal_events, ["durable goods"]), "FRED Resmi (DGORDER)", False, False, "Capex Kuat", "Capex Lemah"),
-        _build_strict_indicator_item(5, "gdp", "UoM Consumer Sentiment", "Kepercayaan & ekspektasi belanja rumah tangga AS", fred_map.get("UMCSENT"), _match_calendar_event(cal_events, ["uom consumer sentiment"]), "FRED Resmi (UMCSENT)", False, False, "Sentimen Kuat", "Sentimen Lemah"),
+        _build_strict_indicator_item(5, "gdp", "UoM Consumer Sentiment", "Kepercayaan & ekspektasi belanja rumah tangga AS", fred_map.get("UMCSENT"), _match_calendar_event(cal_events, ["uom consumer sentiment", "michigan consumer sentiment"]), "FRED Resmi (UMCSENT)", False, False, "Sentimen Kuat", "Sentimen Lemah"),
     ]
 
     fomc_score, fomc_valid, _ = _avg_valid_score(fomc_items)
@@ -2783,7 +3266,13 @@ async def get_fomc_gdp_predictor(
 
     elapsed_ms = round((time.perf_counter() - started) * 1000)
     payload = {
-        "meta": {"elapsed_ms": elapsed_ms, "fomc_valid": fomc_valid, "gdp_valid": gdp_valid, "refresh_forced": effective_refresh},
+        "meta": {
+            "elapsed_ms": elapsed_ms,
+            "fomc_valid": fomc_valid,
+            "gdp_valid": gdp_valid,
+            "fcs_status": calendar_data.get("fcs_status", "unconfigured"),
+            "refresh_forced": effective_refresh,
+        },
         "fomc": {
             "data_incomplete": fomc_incomplete,
             "score": f_sc,
@@ -2805,8 +3294,7 @@ async def get_fomc_gdp_predictor(
         },
     }
 
-    cache_header = "no-store, no-cache, must-revalidate" if effective_refresh else "s-maxage=60, stale-while-revalidate=60"
-    return JSONResponse(content=payload, headers={"Cache-Control": cache_header})
+    return JSONResponse(content=payload, headers=_build_cache_headers(refresh))
 
 
 # =====================================================================
@@ -3194,6 +3682,7 @@ async def vercel_rewrite_post_dispatch(
 @app.get("/api/index")
 @app.get("/api")
 async def vercel_rewrite_dispatch(
+    request: Request,
     response: Response,
     route: str = Query(default="macro-data"),
     refresh: bool = Query(default=False),
@@ -3214,26 +3703,31 @@ async def vercel_rewrite_dispatch(
     event_key: Optional[str] = Query(default=None),
     surprise_delta: Optional[float] = Query(default=None),
 ) -> Any:
-    if route == "health":
+    clean_route = (route or "macro-data").split("?", 1)[0].strip("/")
+    raw_ref = str(request.query_params.get("refresh", "")).strip().lower()
+    effective_refresh_flag = bool(refresh) or (raw_ref in ("true", "1", "yes", "on"))
+    effective_token = token if token is not None else request.query_params.get("token")
+
+    if clean_route == "health":
         return await health_check()
-    if route == "nfp-predictor":
-        return await get_nfp_predictor(response=response, refresh=refresh, token=token)
-    if route == "cpi-predictor":
-        return await get_cpi_predictor(response=response, refresh=refresh, token=token)
-    if route == "fomc-gdp-predictor":
-        return await get_fomc_gdp_predictor(response=response, refresh=refresh, token=token)
-    if route == "historical/status":
+    if clean_route == "nfp-predictor":
+        return await get_nfp_predictor(response=response, refresh=effective_refresh_flag, token=effective_token)
+    if clean_route == "cpi-predictor":
+        return await get_cpi_predictor(response=response, refresh=effective_refresh_flag, token=effective_token)
+    if clean_route == "fomc-gdp-predictor":
+        return await get_fomc_gdp_predictor(response=response, refresh=effective_refresh_flag, token=effective_token)
+    if clean_route == "historical/status":
         return await historical_status_endpoint()
-    if route == "historical/events":
+    if clean_route == "historical/events":
         return await historical_events_endpoint(category=category, year=year, month=month, limit=limit)
-    if route.startswith("historical/event/"):
-        ev_key = route[len("historical/event/"):]
+    if clean_route.startswith("historical/event/"):
+        ev_key = clean_route[len("historical/event/"):]
         return await historical_event_detail_endpoint(ev_key)
-    if route == "historical/quality":
+    if clean_route == "historical/quality":
         return await historical_quality_endpoint(check_type=check_type, limit=limit)
-    if route == "historical/sync":
-        return await historical_sync_endpoint(mode=mode, token=token)
-    if route == "backtesting/run":
+    if clean_route == "historical/sync":
+        return await historical_sync_endpoint(mode=mode, token=effective_token)
+    if clean_route == "backtesting/run":
         return await backtesting_run_endpoint(
             target_metric=target_metric,
             window_type=window_type,
@@ -3241,11 +3735,11 @@ async def vercel_rewrite_dispatch(
             min_train=min_train,
             save=save,
         )
-    if route == "backtesting/results":
+    if clean_route == "backtesting/results":
         return await backtesting_results_endpoint(limit=limit)
-    if route == "backtesting/contribution":
+    if clean_route == "backtesting/contribution":
         return await backtesting_contribution_endpoint(target_metric=target_metric)
-    if route == "prediction/run":
+    if clean_route == "prediction/run":
         return await prediction_run_endpoint(
             target_metric=target_metric,
             consensus=consensus,
@@ -3253,17 +3747,17 @@ async def vercel_rewrite_dispatch(
             event_key=event_key,
             save=save,
         )
-    if route == "prediction/archive":
+    if clean_route == "prediction/archive":
         return await prediction_archive_endpoint(target_metric=target_metric, limit=limit)
-    if route == "fomc-gdp/fomc-analysis":
+    if clean_route == "fomc-gdp/fomc-analysis":
         return await fomc_analysis_endpoint(as_of_date=as_of_date)
-    if route == "fomc-gdp/gdp-nowcast":
+    if clean_route == "fomc-gdp/gdp-nowcast":
         return await gdp_nowcast_endpoint(consensus=consensus, as_of_date=as_of_date, save=save)
-    if route == "market-reaction/study":
+    if clean_route == "market-reaction/study":
         return await market_reaction_study_endpoint(target_metric=target_metric, surprise_delta=surprise_delta)
-    if route == "market-reaction/sync":
-        return await market_reaction_sync_endpoint(token=token)
-    return await get_macro_data(response=response, refresh=refresh, token=token)
+    if clean_route == "market-reaction/sync":
+        return await market_reaction_sync_endpoint(token=effective_token)
+    return await get_macro_data(response=response, refresh=effective_refresh_flag, token=effective_token)
 
 
 # Local development fallback: serve public/index.html at root when running via uvicorn

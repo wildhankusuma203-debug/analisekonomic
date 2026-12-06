@@ -1913,7 +1913,11 @@
       modal.classList.remove('flex');
     }
 
+    let macroLoading = false;
+
     async function loadMacroData(forceRefresh = false) {
+      if (macroLoading && !forceRefresh) return;
+      macroLoading = true;
       const btn = document.getElementById('btnForceRefresh');
       const icon = document.getElementById('refreshIcon');
       const btnText = document.getElementById('refreshBtnText');
@@ -1937,6 +1941,7 @@
         document.getElementById('errorMessage').textContent = err.message || 'Tidak dapat menghubungi endpoint /api/macro-data.';
         errorBanner.classList.remove('hidden');
       } finally {
+        macroLoading = false;
         btn.disabled = false;
         icon.classList.remove('animate-spin');
         btnText.textContent = 'Refresh';
@@ -2118,12 +2123,27 @@
       document.getElementById('syncedWibLabel').textContent = meta.synced_wib;
       const fredOk = meta.fred_ok_count === meta.fred_total_count;
       const calOk = meta.calendar_status === 'ok';
+      const fcsStatus = meta.fcs_status || 'unconfigured';
+      const fcsBadgeMap = {
+        ok: { cls: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/70', txt: 'FCS Actuals: LIVE' },
+        cached: { cls: 'bg-teal-950/60 text-teal-300 border-teal-800/60', txt: 'FCS Actuals: CACHED' },
+        unconfigured: { cls: 'bg-slate-800/70 text-slate-400 border-slate-700', txt: 'FCS Actuals: OFF' },
+        error: { cls: 'bg-rose-950/60 text-rose-300 border-rose-800/60', txt: 'FCS Actuals: ERR' },
+      };
+      const fcsB = fcsBadgeMap[fcsStatus] || fcsBadgeMap.unconfigured;
+      const fcsCountTitle = meta.fcs_actuals_count ? ` (${meta.fcs_actuals_count} actuals)` : '';
       document.getElementById('sourceHealthBadges').innerHTML = `
         <span class="px-2 py-1 rounded border ${fredOk ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60' : 'bg-amber-950/60 text-amber-300 border-amber-800/60'}">
           FRED: ${meta.fred_ok_count}/${meta.fred_total_count}
         </span>
         <span class="px-2 py-1 rounded border ${calOk ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60' : 'bg-rose-950/60 text-rose-300 border-rose-800/60'}">
           USD Cal: ${meta.calendar_total_usd}
+        </span>
+        <span class="px-2 py-1 rounded border ${fcsB.cls}" title="Status integrasi FCS API v3 (cache 60m, cooldown 15m)${escapeHtml(fcsCountTitle)}">
+          ${fcsB.txt}
+        </span>
+        <span class="px-2 py-1 rounded border bg-sky-950/50 text-sky-300 border-sky-800/60" title="Auto-refresh otomatis setiap 2 menit saat tab browser aktif (membaca cache server 60m, aman kuota)">
+          ● Auto 2m
         </span>
         <span class="px-2 py-1 rounded bg-terminal-panel border border-terminal-border text-slate-400">
           ${meta.elapsed_ms} ms
@@ -3984,10 +4004,23 @@
       }
     });
 
+    let autoPollIntervalId = null;
+
     document.addEventListener('DOMContentLoaded', () => {
       loadMacroData(false).then(() => {
         if (!latestNfpData && !nfpLoading) loadNfpPredictor(false);
       });
+
+      // Auto-refresh setiap 2 menit (120000 ms) HANYA saat tab browser aktif (!document.hidden).
+      // Aman terhadap kuota FCS API karena membaca cache server 60 menit (tanpa ?refresh=true).
+      if (autoPollIntervalId) clearInterval(autoPollIntervalId);
+      autoPollIntervalId = setInterval(() => {
+        if (document.hidden) return;
+        loadMacroData(false);
+        if (activeMenuTab === 'nfp' && !nfpLoading) loadNfpPredictor(false);
+        else if (activeMenuTab === 'cpi' && !cpiLoading) loadCpiPredictor(false);
+        else if (activeMenuTab === 'fomc' && !fomcLoading) loadFomcGdpPredictor(false);
+      }, 120000);
     });
   </script>
 </body>
